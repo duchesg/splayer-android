@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingLeft="12dp"
+    android:paddingTop="8dp"
+    android:paddingRight="10dp"
+    android:paddingBottom="8dp">
+
+    <ImageView
+        android:id="@+id/widget_cover"
+        android:layout_width="52dp"
+        android:layout_height="52dp"
+        android:contentDescription="专辑封面"
+        android:scaleType="centerCrop"
+        android:src="@drawable/splayer"/>
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="6dp"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/widget_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="SPlayer Next"
+            android:textColor="@color/widget_fg"
+            android:textSize="14sp"
+            android:textStyle="bold"/>
+
+        <TextView
+            android:id="@+id/widget_subtitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="点击打开播放器"
+            android:textColor="@color/widget_fg_muted"
+            android:textSize="11sp"/>
+    </LinearLayout>
+
+    <ImageButton
+        android:id="@+id/widget_like"
+        android:layout_width="34dp"
+        android:layout_height="36dp"
+        android:background="@android:color/transparent"
+        android:contentDescription="喜欢"
+        android:padding="7dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_heart"
+        android:tint="@color/widget_accent"/>
+
+    <ImageButton
+        android:id="@+id/widget_prev"
+        android:layout_width="34dp"
+        android:layout_height="36dp"
+        android:background="@android:color/transparent"
+        android:contentDescription="上一首"
+        android:padding="7dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_skip_back_fill"
+        android:tint="@color/widget_fg"/>
+
+    <ImageButton
+        android:id="@+id/widget_play"
+        android:layout_width="38dp"
+        android:layout_height="38dp"
+        android:background="@android:color/transparent"
+        android:contentDescription="播放或暂停"
+        android:padding="6dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_play_fill"
+        android:tint="@color/widget_fg"/>
+
+    <ImageButton
+        android:id="@+id/widget_next"
+        android:layout_width="34dp"
+        android:layout_height="36dp"
+        android:background="@android:color/transparent"
+        android:contentDescription="下一首"
+        android:padding="7dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_skip_forward_fill"
+        android:tint="@color/widget_fg"/>
+</LinearLayout>

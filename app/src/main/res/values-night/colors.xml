@@ -1,0 +1,7 @@
+<resources>
+    <color name="widget_bg_fill">#EA1B1A20</color>
+    <color name="widget_bg_stroke">#26FFFFFF</color>
+    <color name="widget_fg">#FFFCFAFA</color>
+    <color name="widget_fg_muted">#B0FFFFFF</color>
+    <color name="widget_accent">#FFFF9A93</color>
+</resources>

@@ -1,0 +1,8 @@
+<resources>
+    <string name="playback_channel">音乐播放</string>
+    <string name="tile_label">SPlayer 播放</string>
+    <string name="shortcut_continue">继续播放</string>
+    <string name="shortcut_fm">私人 FM</string>
+    <string name="shortcut_heartbeat">心动模式</string>
+    <string name="shortcut_bookmarks">听歌书签</string>
+</resources>
