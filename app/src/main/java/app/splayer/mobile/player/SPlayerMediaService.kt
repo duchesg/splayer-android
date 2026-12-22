@@ -102,6 +102,7 @@ data class PlaybackSnapshot(
     val readingLyrics: Boolean = false,
     val lyricVersion: Int = 0,
     // Phase 2 audio engine settings & telemetry
+    val allowConcurrentPlayback: Boolean = false,
     val gaplessEnabled: Boolean = true,
     val preloadEnabled: Boolean = true,
     val crossfadeSec: Int = 0,
@@ -249,6 +250,7 @@ object PlaybackHub {
     fun refreshExternalUi() { service?.refreshExternalUi() }
 
     // Audio engine & DSP controls
+    fun setAllowConcurrentPlayback(enabled: Boolean) { service?.setAllowConcurrentPlayback(enabled) }
     fun setGapless(enabled: Boolean) { service?.setGapless(enabled) }
     fun setPreload(enabled: Boolean) { service?.setPreload(enabled) }
     fun setCrossfadeSec(sec: Int) { service?.setCrossfadeSec(sec) }
@@ -343,6 +345,11 @@ class SPlayerMediaService : MediaSessionService() {
     private var countedCurrent = false
 
     // Phase 2 settings
+    private val musicAttributes = AudioAttributes.Builder()
+        .setUsage(C.USAGE_MEDIA)
+        .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+        .build()
+    private var allowConcurrentPlayback = false
     private var gaplessEnabled = true
     private var preloadEnabled = true
     private var crossfadeSec = 0
@@ -486,6 +493,7 @@ class SPlayerMediaService : MediaSessionService() {
         speed = CoreBridge.getFloat(lib, "speed", 1f).coerceIn(0.5f, 2f)
         pitch = CoreBridge.getFloat(lib, "pitch", 1f).coerceIn(0.5f, 2f)
 
+        allowConcurrentPlayback = CoreBridge.getBool(lib, "audio.allowConcurrentPlayback", false)
         gaplessEnabled = CoreBridge.getBool(lib, "audio.gapless", true)
         preloadEnabled = CoreBridge.getBool(lib, "audio.preload", true)
         crossfadeSec = CoreBridge.getInt(lib, "audio.crossfadeSec", 0).coerceIn(0, 12)
@@ -516,12 +524,8 @@ class SPlayerMediaService : MediaSessionService() {
                     .build()
             }
         }
-        val audioAttrs = AudioAttributes.Builder()
-            .setUsage(C.USAGE_MEDIA)
-            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-            .build()
         val exo = ExoPlayer.Builder(this, renderersFactory)
-            .setAudioAttributes(audioAttrs, true)
+            .setAudioAttributes(musicAttributes, !allowConcurrentPlayback)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
@@ -612,6 +616,16 @@ class SPlayerMediaService : MediaSessionService() {
                             deck.buffering = false
                         }
                     }
+                }
+
+                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                    // Transient suppression leaves playWhenReady set so Media3 can resume.
+                    if (playWhenReady || !wantPlay) return
+                    if (reason != Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS &&
+                        reason != Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY) return
+                    // The incoming deck can take focus from the outgoing one during a fade.
+                    val playingDeck = if (isCrossfading) standbyDeck else activeDeck
+                    if (deck === playingDeck) pauseCurrent()
                 }
 
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -1751,6 +1765,16 @@ class SPlayerMediaService : MediaSessionService() {
     }
 
     // Audio engine settings setters
+    fun setAllowConcurrentPlayback(enabled: Boolean) {
+        if (allowConcurrentPlayback == enabled) return
+        allowConcurrentPlayback = enabled
+        CoreBridge.setBool(lib, "audio.allowConcurrentPlayback", enabled)
+        // Update both decks in place so a preload or quality swap keeps the same policy.
+        deckA.exo.setAudioAttributes(musicAttributes, !enabled)
+        deckB.exo.setAudioAttributes(musicAttributes, !enabled)
+        publishState()
+    }
+
     fun setGapless(enabled: Boolean) {
         gaplessEnabled = enabled
         CoreBridge.setBool(lib, "audio.gapless", enabled)
@@ -2050,6 +2074,7 @@ class SPlayerMediaService : MediaSessionService() {
                 lyrics = lyrics,
                 readingLyrics = readingLyrics,
                 lyricVersion = lyricVersion,
+                allowConcurrentPlayback = allowConcurrentPlayback,
                 gaplessEnabled = gaplessEnabled,
                 preloadEnabled = preloadEnabled,
                 crossfadeSec = crossfadeSec,

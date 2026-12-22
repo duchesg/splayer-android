@@ -178,7 +178,7 @@
       }catch(_){}
     }
     const splayer={
-      register,request,utils,locale:"zh-CN",appVersion:"0.4.3",apiLevel:5,
+      register,request,utils,locale:"zh-CN",appVersion:"0.5.1",apiLevel:5,
       log:{
         info(){emitLog("INFO",arguments);},
         debug(){emitLog("DEBUG",arguments);},

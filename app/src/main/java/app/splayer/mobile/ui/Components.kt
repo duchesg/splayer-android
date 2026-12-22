@@ -1,6 +1,8 @@
 package app.splayer.mobile.ui
 
 import android.graphics.Bitmap
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -120,25 +122,38 @@ fun SongArtwork(
     }
 }
 
-fun extractToneColor(bitmap: Bitmap?, song: SongItem): Color {
-    if (bitmap != null && !bitmap.isRecycled && bitmap.width > 0 && bitmap.height > 0) {
-        var r = 0L
-        var g = 0L
-        var b = 0L
-        var n = 0
-        for (x in 1..9) {
-            for (y in 1..9) {
-                val px = bitmap.getPixel(x * bitmap.width / 10, y * bitmap.height / 10)
-                r += android.graphics.Color.red(px)
-                g += android.graphics.Color.green(px)
-                b += android.graphics.Color.blue(px)
-                n++
-            }
-        }
-        val avg = Color((r / n).toInt(), (g / n).toInt(), (b / n).toInt())
-        return lerp(avg, Color(0xFF141214), 0.45f)
+// Sample only when the artwork changes. Separate upper and lower colors
+// keep complementary covers vivid without tinting the text itself.
+internal fun coverPalette(bitmap: Bitmap?, song: SongItem): Pair<Color, Color> {
+    val dark = Color(0xFF101320)
+    val fallback = lerp(Color(CoreBridge.fallbackToneColor(song)), dark, 0.56f)
+    if (bitmap == null || bitmap.isRecycled || bitmap.config == Bitmap.Config.HARDWARE) {
+        return fallback to lerp(fallback, dark, 0.4f)
     }
-    return lerp(Color(CoreBridge.fallbackToneColor(song)), Color(0xFF141214), 0.48f)
+    fun sample(start: Int): Color {
+        var r = 0
+        var g = 0
+        var b = 0
+        var weight = 0
+        for (x in 1..9) for (y in start until start + 4) {
+            val pixel = bitmap.getPixel(x * bitmap.width / 10, y * bitmap.height / 10)
+            val red = android.graphics.Color.red(pixel)
+            val green = android.graphics.Color.green(pixel)
+            val blue = android.graphics.Color.blue(pixel)
+            val w = 24 + maxOf(red, green, blue) - minOf(red, green, blue)
+            weight += w
+            r += red * w
+            g += green * w
+            b += blue * w
+        }
+        return lerp(Color(r / weight, g / weight, b / weight), dark, 0.60f)
+    }
+    return sample(1) to sample(6)
+}
+
+internal fun extractToneColor(bitmap: Bitmap?, song: SongItem): Color {
+    val (upper, lower) = coverPalette(bitmap, song)
+    return lerp(upper, lower, 0.5f)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -156,18 +171,18 @@ fun SongRow(
     onLongClick: (() -> Unit)? = null,
     onMore: (() -> Unit)? = null,
 ) {
-    val containerColor = when {
+    val containerColor by animateColorAsState(when {
         selectable && selected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-        isCurrent -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
+        isCurrent -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.52f)
         else -> Color.Transparent
-    }
+    }, tween(200), label = "songSelection")
     val subtitle = buildString {
         if (song.isOnline) {
             append(song.sourceLabel)
             append(" · ")
         }
         append(song.artist)
-        if (song.album.isNotEmpty() && song.album != "未知专辑") {
+        if (song.album.isNotEmpty() && song.album != "未知专辑" && song.album != song.title) {
             append(" · ")
             append(song.album)
         }
@@ -530,7 +545,7 @@ fun SheetActionRow(
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                 color = contentColor,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
@@ -541,7 +556,7 @@ fun SheetActionRow(
                     color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 136.dp),
+                    modifier = Modifier.widthIn(max = 116.dp),
                 )
             }
         }

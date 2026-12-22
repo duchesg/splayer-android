@@ -450,6 +450,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun returnToDiscovery() {
+        searchTicket++
+        searchJob?.cancel()
+        _ui.update {
+            it.copy(onlineQuery = "", submittedQuery = "", onlineResults = emptyList(),
+                onlinePage = 1, onlineNote = "", onlineBusy = false, onlineHasMore = false,
+                selectMode = false, selectedIds = emptySet())
+        }
+    }
+
     fun cancelSearch() {
         searchTicket++
         searchJob?.cancel()

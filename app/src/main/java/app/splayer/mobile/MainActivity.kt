@@ -13,8 +13,16 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -66,6 +74,18 @@ private val NAV_TABS = listOf(
     NavTab(1, "喜欢", R.drawable.ic_heart),
     NavTab(2, "书签", R.drawable.ic_bookmark),
 )
+
+@Composable
+private fun TabIcon(tab: NavTab, current: Int) {
+    val selected = current == tab.index || (current == 3 && tab.index == 0)
+    val scale by animateFloatAsState(if (selected) 1.08f else 1f, tween(170), label = "tabIcon")
+    val icon = when {
+        selected && tab.index == 1 -> R.drawable.ic_heart_fill
+        selected && tab.index == 2 -> R.drawable.ic_bookmark_fill
+        else -> tab.iconRes
+    }
+    Icon(painterResource(icon), null, Modifier.size(22.dp).graphicsLayer { scaleX = scale; scaleY = scale })
+}
 
 class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
@@ -163,6 +183,8 @@ class MainActivity : ComponentActivity() {
                 when {
                     ui.expanded -> vm.setExpanded(false)
                     ui.selectMode -> vm.clearSelection()
+                    ui.tab == 4 && (ui.onlineResults.isNotEmpty() || ui.submittedQuery.isNotEmpty()) ->
+                        vm.returnToDiscovery()
                     ui.localSearching -> vm.setLocalSearching(false)
                     ui.localGroup != null -> vm.browseLocal(ui.localView)
                     ui.localView != app.splayer.mobile.ui.LocalView.Songs -> vm.goTab(0)
@@ -190,16 +212,18 @@ class MainActivity : ComponentActivity() {
                             Modifier.fillMaxSize().clearAndSetSemantics { }
                         } else Modifier.fillMaxSize()
                         BoxWithConstraints(modifier = libraryModifier) {
-                            val useRail = maxWidth >= 600.dp
+                            val useRail = maxWidth >= 600.dp || (maxWidth >= 540.dp && maxHeight < 460.dp)
+                            val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
                             Scaffold(
+                                modifier = Modifier.imePadding(),
                                 containerColor = MaterialTheme.colorScheme.background,
-                                snackbarHost = { SnackbarHost(snackbarHost) },
+                                snackbarHost = { if (!ui.expanded) SnackbarHost(snackbarHost) },
                                 bottomBar = {
-                                    if (!useRail && !ui.expanded) {
+                                    if (!useRail && !keyboard) {
                                         Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .background(MaterialTheme.colorScheme.surfaceContainer),
+                                                .background(MaterialTheme.colorScheme.surface),
                                         ) {
                                             if (playback.current != null) {
                                                 MiniPlayerBar(
@@ -211,7 +235,7 @@ class MainActivity : ComponentActivity() {
                                                 )
                                             }
                                             NavigationBar(
-                                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                                containerColor = MaterialTheme.colorScheme.surface,
                                                 modifier = Modifier.navigationBarsPadding(),
                                             ) {
                                                 NAV_TABS.forEach { t ->
@@ -219,11 +243,7 @@ class MainActivity : ComponentActivity() {
                                                         selected = ui.tab == t.index || (t.index == 0 && ui.tab == 3),
                                                         onClick = { vm.goTab(t.index) },
                                                         icon = {
-                                                            Icon(
-                                                                painterResource(t.iconRes),
-                                                                contentDescription = t.label,
-                                                                modifier = Modifier.size(22.dp),
-                                                            )
+                                                            TabIcon(t, ui.tab)
                                                         },
                                                         label = { Text(t.label) },
                                                     )
@@ -238,21 +258,18 @@ class MainActivity : ComponentActivity() {
                                         .fillMaxSize()
                                         .padding(innerPadding),
                                 ) {
-                                    if (useRail) {
+                                    if (useRail && !keyboard) {
                                         NavigationRail(
-                                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                            modifier = Modifier.fillMaxHeight().navigationBarsPadding(),
+                                            containerColor = MaterialTheme.colorScheme.surface,
+                                            modifier = Modifier.fillMaxHeight(),
+                                            windowInsets = WindowInsets(0, 0, 0, 0),
                                         ) {
                                             NAV_TABS.forEach { t ->
                                                 NavigationRailItem(
-                                                    selected = ui.tab == t.index,
+                                                    selected = ui.tab == t.index || (t.index == 0 && ui.tab == 3),
                                                     onClick = { vm.goTab(t.index) },
                                                     icon = {
-                                                        Icon(
-                                                            painterResource(t.iconRes),
-                                                            contentDescription = t.label,
-                                                            modifier = Modifier.size(22.dp),
-                                                        )
+                                                        TabIcon(t, ui.tab)
                                                     },
                                                     label = { Text(t.label) },
                                                 )
@@ -260,7 +277,13 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                     Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                        // Enter only the new destination. Never leave two live search screens running.
+                                        val entry = remember(ui.tab) { Animatable(0f) }
+                                        LaunchedEffect(ui.tab) { entry.animateTo(1f, tween(210)) }
+                                        Box(modifier = Modifier.weight(1f).fillMaxWidth().graphicsLayer {
+                                            alpha = entry.value
+                                            translationY = 12.dp.toPx() * (1f - entry.value)
+                                        }) {
                                             if (ui.tab == 4) {
                                                 OnlineScreen(vm.lib, ui, playback, vm, requestNotifyIfNeeded)
                                             } else {
@@ -281,7 +304,7 @@ class MainActivity : ComponentActivity() {
                                                 )
                                             }
                                         }
-                                        if (useRail && playback.current != null && !ui.expanded) {
+                                        if (useRail && !keyboard && playback.current != null) {
                                             MiniPlayerBar(
                                                 lib = vm.lib,
                                                 playback = playback,
@@ -304,6 +327,11 @@ class MainActivity : ComponentActivity() {
                             onRequestNotify = requestNotifyIfNeeded,
                             onPickLyrics = onPickLyrics,
                         )
+
+                        if (ui.expanded) {
+                            SnackbarHost(snackbarHost, Modifier.align(Alignment.BottomCenter)
+                                .navigationBarsPadding().padding(bottom = 60.dp))
+                        }
 
                         SheetHost(
                             lib = vm.lib,

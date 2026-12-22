@@ -1,6 +1,6 @@
 # SPlayer Next Android (`splayer-android`)
 
-非官方原生 **Android 移植版**（当前版本 **`0.4.3`**，`versionCode 22`，包名 `app.splayer.mobile`），功能与协议参考桌面端 [SPlayer-Dev/SPlayer-Next](https://github.com/SPlayer-Dev/SPlayer-Next) 稳定版基线 **`v1.2.1`**。
+非官方原生 **Android 移植版**（当前版本 **`0.5.1`**，`versionCode 24`，包名 `app.splayer.mobile`），功能与协议参考桌面端 [SPlayer-Dev/SPlayer-Next](https://github.com/SPlayer-Dev/SPlayer-Next) 稳定版基线 **`v1.2.1`**。
 
 > **声明 / Disclaimer**
 > - 本项目为**非官方**个人开源移植，与原作者及各音乐平台无隶属关系。
@@ -8,6 +8,14 @@
 > - 仅供学习交流与个人本地/合法授权音频播放使用；请遵守所在地区法律法规与各平台服务条款。
 
 ---
+
+## 0.5.1 更新
+
+[下载签名 APK](https://github.com/duchesg/splayer-android/releases/download/v0.5.1/SPlayer-Next-0.5.1.apk) · [版本说明](https://github.com/duchesg/splayer-android/releases/tag/v0.5.1) · [使用指南](GUIDE.md)
+
+- **边刷视频边听歌**。在播放页点底部波形图标，或进入「设置 → 播放与音效引擎」，打开「允许与其他应用同时播放」。开关默认关闭，切换立即生效，重启后保留。
+- 修复音乐被其他应用打断后，有时要点两次才能恢复播放的问题。
+- 本次发布包含 0.5.0 的界面调整。迷你播放栏支持上滑展开和左右切歌，竖屏可轻扫封面切换歌词，宽屏横向布局同时显示封面和歌词。
 
 ## 核心特性
 

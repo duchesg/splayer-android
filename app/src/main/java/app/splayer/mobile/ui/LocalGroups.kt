@@ -1,5 +1,16 @@
 package app.splayer.mobile.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -33,56 +44,40 @@ internal val albumOrder = compareBy<SongItem>({ it.discNo.coerceAtLeast(1) },
 
 @Composable
 internal fun LocalTabs(ui: AppUiState, vm: AppViewModel) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        LocalView.entries.forEach { view ->
-            val chosen = ui.tab == 0 && ui.localView == view
-            Surface(
-                onClick = { vm.browseLocal(view) },
-                shape = CircleShape,
-                color = if (chosen) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent,
-                contentColor = if (chosen) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.height(34.dp),
-            ) {
-                Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                    Text(
-                        view.label,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Medium,
-                        maxLines = 1,
+    val chosen = if (ui.tab == 3) LocalView.entries.size + 1 else ui.localView.ordinal
+    val labels = remember { LocalView.entries.map { it.label } + listOf("歌单", "最近") }
+    val colors = MaterialTheme.colorScheme
+    val minWidth = with(LocalDensity.current) { 32.sp.toDp() + 14.dp }
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+        val cell = (maxWidth / labels.size).coerceAtLeast(minWidth)
+        val offset by animateDpAsState(cell * chosen, tween(225), label = "libraryTab")
+        Box(Modifier.horizontalScroll(rememberScrollState())) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                labels.forEachIndexed { index, label ->
+                    val selected = chosen == index
+                    val tint by animateColorAsState(
+                        if (selected) colors.primary else colors.onSurfaceVariant,
+                        tween(160), label = "libraryLabel",
                     )
+                    Box(
+                        Modifier.width(cell).heightIn(min = 48.dp).clip(CircleShape)
+                            .selectable(selected, role = Role.Tab) {
+                                when (index) {
+                                    LocalView.entries.size -> vm.openSheet(ActiveSheet.Playlists)
+                                    LocalView.entries.size + 1 -> vm.goTab(3)
+                                    else -> vm.browseLocal(LocalView.entries[index])
+                                }
+                            }.padding(vertical = 9.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(label, style = MaterialTheme.typography.labelLarge, color = tint,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
+                    }
                 }
             }
-        }
-        Surface(
-            onClick = { vm.openSheet(ActiveSheet.Playlists) },
-            shape = CircleShape,
-            color = androidx.compose.ui.graphics.Color.Transparent,
-            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.height(34.dp),
-        ) {
-            Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                Text("歌单", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium, maxLines = 1)
-            }
-        }
-        val recentChosen = ui.tab == 3
-        Surface(
-            onClick = { vm.goTab(3) },
-            shape = CircleShape,
-            color = if (recentChosen) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent,
-            contentColor = if (recentChosen) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.height(34.dp),
-        ) {
-            Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                Text(
-                    "最近",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (recentChosen) FontWeight.SemiBold else FontWeight.Medium,
-                    maxLines = 1,
-                )
+            Box(Modifier.align(Alignment.BottomStart).offset(x = offset).width(cell),
+                contentAlignment = Alignment.Center) {
+                Box(Modifier.size(26.dp, 3.dp).background(colors.primary, CircleShape))
             }
         }
     }

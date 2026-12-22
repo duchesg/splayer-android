@@ -29,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -45,6 +46,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -55,10 +57,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.semantics
@@ -118,7 +125,7 @@ fun SheetHost(
         // M3 wraps the dragHandle slot in a tooltip. Keep dragging on the sheet itself.
         Box(
             modifier = Modifier.align(Alignment.CenterHorizontally)
-                .size(width = 64.dp, height = 48.dp)
+                .size(width = 64.dp, height = 40.dp)
                 .clickable { vm.closeSheet() }
                 .semantics {
                     contentDescription = "关闭面板"
@@ -126,11 +133,19 @@ fun SheetHost(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Spacer(Modifier.size(32.dp, 4.dp).background(MaterialTheme.colorScheme.onSurfaceVariant, RoundedCornerShape(2.dp)))
+            Spacer(Modifier.size(34.dp, 4.dp).background(MaterialTheme.colorScheme.outline.copy(alpha = .65f), RoundedCornerShape(2.dp)))
         }
+        // Only animate a change of panel, never a search result or a live progress update.
+        val panel = sheet.javaClass
+        val reveal = remember(panel) { Animatable(0f) }
+        LaunchedEffect(panel) { reveal.animateTo(1f, tween(180)) }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .graphicsLayer {
+                    alpha = reveal.value
+                    translationY = (1f - reveal.value) * 10.dp.toPx()
+                }
                 .heightIn(max = maxSheetHeight)
                 .navigationBarsPadding()
                 .padding(bottom = 12.dp),
@@ -206,33 +221,48 @@ private fun ScrollBody(content: @Composable () -> Unit) {
 }
 
 @Composable
+private fun SettingsSection(title: String, content: @Composable () -> Unit) {
+    SheetSectionHeader(title)
+    Column(
+        Modifier.fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(20.dp))
+            .padding(vertical = 2.dp),
+    ) { content() }
+}
+
+@Composable
 private fun SettingsSheetContent(lib: Library, ui: AppUiState, playback: PlaybackSnapshot, vm: AppViewModel) {
     val themeNames = listOf("跟随系统", "浅色", "深色")
     SheetHeader("设置") { vm.closeSheet() }
     ScrollBody {
-        SheetSectionHeader("音源与网络")
-        SheetActionRow(R.drawable.ic_puzzle, "音源管理", "${ui.plugins.size} 个") { vm.openSheet(ActiveSheet.Plugins) }
-        SheetActionRow(R.drawable.ic_globe, "在线音源设置", CoreBridge.qualityName(ui.quality)) { vm.openSheet(ActiveSheet.OnlineSettings) }
-        SheetActionRow(R.drawable.ic_server, "自建曲库", "${ui.servers.size} 个") { vm.openSheet(ActiveSheet.Servers) }
-        SheetActionRow(R.drawable.ic_radio, "Last.fm 记录", if (app.splayer.mobile.LastfmAuth.current(lib) != null) "已连接" else null) { vm.openSheet(ActiveSheet.Lastfm) }
-        SheetSectionHeader("曲库与存储")
-        SheetActionRow(R.drawable.ic_list_music, "我的歌单", "${ui.playlistNames.size} 个") { vm.openSheet(ActiveSheet.Playlists) }
-        SheetActionRow(R.drawable.ic_folders, "音乐文件夹", "${ui.folders.size} 个") { vm.openSheet(ActiveSheet.Folders) }
-        SheetActionRow(R.drawable.ic_download, "下载与缓存", lib.storageMode) { vm.openSheet(ActiveSheet.Storage) }
-        SheetActionRow(R.drawable.ic_save, "曲库备份与恢复", "歌单和书签") { vm.openSheet(ActiveSheet.Backup) }
-        SheetActionRow(R.drawable.ic_chart_no_axes_column, "听歌统计") { vm.openSheet(ActiveSheet.Stats) }
-        SheetSectionHeader("外观与播放")
-        SheetActionRow(R.drawable.ic_sun, "外观与 MD3 配色", themeNames.getOrElse(ui.themeMode) { "跟随系统" }) { vm.openSheet(ActiveSheet.Theme) }
-        SheetActionRow(R.drawable.ic_smartphone, "系统与设备适配", "磁贴 / 胶囊歌词 / 触感") { vm.openSheet(ActiveSheet.DeviceAdapt) }
-        SheetActionRow(R.drawable.ic_type, "歌词设置") { vm.openSheet(ActiveSheet.LyricPrefs(playback.current)) }
-        SheetActionRow(R.drawable.ic_audio_lines, "播放与音效引擎", if (playback.crossfadeSec > 0) "交叉 ${playback.crossfadeSec}s" else if (playback.gaplessEnabled) "无缝" else null) { vm.openSheet(ActiveSheet.AudioEngine) }
-        SheetActionRow(R.drawable.ic_audio_waveform, "10 段均衡器", if (playback.eqEnabled) (EqPresets.byId(playback.eqPresetId)?.label ?: "自定义") else "已关闭") { vm.openSheet(ActiveSheet.Equalizer) }
-        SheetActionRow(R.drawable.ic_bookmark, "跳回书签时提前", "${ui.leadSeconds} 秒") { vm.openSheet(ActiveSheet.PreRoll) }
-        if (playback.current != null) SheetActionRow(R.drawable.ic_timer, "定时暂停") { vm.openSheet(ActiveSheet.Sleep) }
-        SheetSectionHeader("其他")
-        SheetActionRow(R.drawable.ic_circle_help, "手势与使用方法") { vm.openSheet(ActiveSheet.Help) }
-        SheetActionRow(R.drawable.ic_refresh_cw, "检查更新", "上游基线 v${app.splayer.mobile.UpdateChecker.DESKTOP_BASELINE}") { vm.openSheet(ActiveSheet.UpdateCheck) }
-        SheetActionRow(R.drawable.ic_info, "关于 SPlayer Next", "0.4.3") { vm.openSheet(ActiveSheet.About) }
+        SettingsSection("音源与网络") {
+            SheetActionRow(R.drawable.ic_puzzle, "音源管理", "${ui.plugins.size} 个") { vm.openSheet(ActiveSheet.Plugins) }
+            SheetActionRow(R.drawable.ic_globe, "在线音源设置", CoreBridge.qualityName(ui.quality)) { vm.openSheet(ActiveSheet.OnlineSettings) }
+            SheetActionRow(R.drawable.ic_server, "自建曲库", "${ui.servers.size} 个") { vm.openSheet(ActiveSheet.Servers) }
+            SheetActionRow(R.drawable.ic_radio, "Last.fm 记录", if (app.splayer.mobile.LastfmAuth.current(lib) != null) "已连接" else null) { vm.openSheet(ActiveSheet.Lastfm) }
+        }
+        SettingsSection("曲库与存储") {
+            SheetActionRow(R.drawable.ic_list_music, "我的歌单", "${ui.playlistNames.size} 个") { vm.openSheet(ActiveSheet.Playlists) }
+            SheetActionRow(R.drawable.ic_folders, "音乐文件夹", "${ui.folders.size} 个") { vm.openSheet(ActiveSheet.Folders) }
+            SheetActionRow(R.drawable.ic_download, "下载与缓存") { vm.openSheet(ActiveSheet.Storage) }
+            SheetActionRow(R.drawable.ic_save, "曲库备份与恢复", "歌单和书签") { vm.openSheet(ActiveSheet.Backup) }
+            SheetActionRow(R.drawable.ic_chart_no_axes_column, "听歌统计") { vm.openSheet(ActiveSheet.Stats) }
+        }
+        SettingsSection("外观与播放") {
+            SheetActionRow(R.drawable.ic_sun, "外观与主题", themeNames.getOrElse(ui.themeMode) { "跟随系统" }) { vm.openSheet(ActiveSheet.Theme) }
+            SheetActionRow(R.drawable.ic_smartphone, "系统与设备适配") { vm.openSheet(ActiveSheet.DeviceAdapt) }
+            SheetActionRow(R.drawable.ic_type, "歌词设置") { vm.openSheet(ActiveSheet.LyricPrefs(playback.current)) }
+            SheetActionRow(R.drawable.ic_audio_lines, "播放与音效引擎", if (playback.crossfadeSec > 0) "交叉 ${playback.crossfadeSec}s" else if (playback.gaplessEnabled) "无缝" else null) { vm.openSheet(ActiveSheet.AudioEngine) }
+            SheetActionRow(R.drawable.ic_audio_waveform, "10 段均衡器", if (playback.eqEnabled) (EqPresets.byId(playback.eqPresetId)?.label ?: "自定义") else "已关闭") { vm.openSheet(ActiveSheet.Equalizer) }
+            SheetActionRow(R.drawable.ic_bookmark, "跳回书签时提前", "${ui.leadSeconds} 秒") { vm.openSheet(ActiveSheet.PreRoll) }
+            if (playback.current != null) SheetActionRow(R.drawable.ic_timer, "定时暂停") { vm.openSheet(ActiveSheet.Sleep) }
+        }
+        SettingsSection("其他") {
+            SheetActionRow(R.drawable.ic_circle_help, "手势与使用方法") { vm.openSheet(ActiveSheet.Help) }
+            SheetActionRow(R.drawable.ic_refresh_cw, "检查更新") { vm.openSheet(ActiveSheet.UpdateCheck) }
+            SheetActionRow(R.drawable.ic_info, "关于 SPlayer Next", "0.5.1") { vm.openSheet(ActiveSheet.About) }
+        }
     }
 }
 
@@ -243,7 +273,7 @@ private fun ThemeSheetContent(ui: AppUiState, vm: AppViewModel) {
         Triple(1, R.drawable.ic_sun, "浅色"),
         Triple(2, R.drawable.ic_moon, "深色"),
     )
-    SheetHeader("外观与 MD3 配色") { vm.openSheet(ActiveSheet.Settings) }
+    SheetHeader("外观与主题") { vm.openSheet(ActiveSheet.Settings) }
     ScrollBody {
         modes.forEach { (id, icon, label) ->
             SheetActionRow(icon, label, selected = ui.themeMode == id) { vm.setThemeMode(id) }
@@ -361,7 +391,8 @@ private fun PlaybackHelpContent(song: SongItem, ui: AppUiState, playback: Playba
 private fun QualitySheetContent(ui: AppUiState, vm: AppViewModel) {
     SheetHeader("首选播放音质") { vm.closeSheet() }
     ScrollBody {
-        SheetNote("选择后尝试切换当前在线歌曲，保留进度和暂停状态。音质由脚本报告，离线文件不切换。")
+        SheetNote("切换在线音质会保留进度和暂停状态。音质由脚本报告，离线文件不受影响。")
+        SheetActionRow(R.drawable.ic_puzzle, "各平台首选脚本") { vm.openSheet(ActiveSheet.PerPlatform) }
         CoreBridge.QUALITIES.forEachIndexed { idx, code ->
             val on = ui.quality == code
             SheetActionRow(
@@ -1683,9 +1714,39 @@ private fun LyricPrefsContent(lib: Library, song: SongItem?, ui: AppUiState, vm:
 }
 
 @Composable
+private fun ConcurrentPlaybackSwitch(checked: Boolean) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .toggleable(
+                value = checked,
+                role = Role.Switch,
+                onValueChange = PlaybackHub::setAllowConcurrentPlayback,
+            )
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("允许与其他应用同时播放", style = MaterialTheme.typography.bodyLarge)
+            Text(
+                "刷视频时继续播放音乐",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(checked = checked, onCheckedChange = null)
+    }
+}
+
+@Composable
 private fun AudioEngineContent(lib: Library, ui: AppUiState, playback: PlaybackSnapshot, vm: AppViewModel) {
     SheetHeader("播放与音效引擎") { vm.closeSheet() }
     ScrollBody {
+        ConcurrentPlaybackSwitch(playback.allowConcurrentPlayback)
         val searchMode = remember(ui.dataVersion) { CoreBridge.getString(lib, "play.searchClickMode", "replace") }
         val listMode = remember(ui.dataVersion) { CoreBridge.getString(lib, "play.listClickMode", "replace") }
         Text("点歌队列策略", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp))
@@ -1868,8 +1929,8 @@ private fun HelpContent(vm: AppViewModel) {
     ScrollBody {
         SheetNote(
             "选择文件夹会读取子文件夹、同名歌词和 MP3 内嵌同步歌词。在歌词设置中可选择本地歌词库、调整来源和格式顺序。\n\n" +
-                "轻点歌曲播放。迷你播放栏左右滑动切歌，上滑或点击展开全屏播放器。播放页轻点封面或左右滑切换歌词，点歌词跳转，下滑顶部收起。\n\n" +
-                "点「记书签」保存位置，每首歌保留一个书签。在「书签」页点歌曲即可从书签处播放。\n\n" +
+                "轻点歌曲播放。迷你播放栏左右滑动切歌，上滑或点按展开。竖屏时点封面或左右滑动切换歌词，点歌词跳转。下拉封面或顶部收起，横屏时封面和歌词并排显示。\n\n" +
+                "点书签图标保存位置，每首歌保留一个书签。在「书签」页点歌曲即可从书签处播放。\n\n" +
                 "长按歌曲可设为下一首、喜欢、加入歌单或移出曲库。",
         )
     }
@@ -1879,6 +1940,7 @@ private fun HelpContent(vm: AppViewModel) {
 private fun PlayerToolsContent(playback: PlaybackSnapshot, ui: AppUiState, vm: AppViewModel) {
     SheetHeader("播放工具") { vm.closeSheet() }
     ScrollBody {
+        ConcurrentPlaybackSwitch(playback.allowConcurrentPlayback)
         SheetActionRow(
             R.drawable.ic_repeat,
             "A-B 区间循环",
@@ -1931,7 +1993,7 @@ private fun AboutContent(vm: AppViewModel) {
     SheetHeader("SPlayer Next") { vm.openSheet(ActiveSheet.Settings) }
     ScrollBody {
         SheetNote(
-            "非官方 Android 移植版 · 0.4.3\n基于 SPlayer-Next v1.2.1，Jetpack Compose Material 3 + Media3 双引擎 + Room。\n原项目 © imsyy 及贡献者，AGPL-3.0。\nhttps://github.com/SPlayer-Dev/SPlayer-Next\n\n清单收尾与系统适配：文件管理器打开/分享公开链接、点歌队列策略、睡眠定时自定义与播完再停、评论来源切换、悬浮歌词字号/底色/译文、音频缓存容量档位、歌词页屏幕常亮及 OriginOS 7 / Android 17 官方规范适配。",
+            "非官方 Android 移植版 · 0.5.1\n基于 SPlayer-Next v1.2.1，Jetpack Compose Material 3 + Media3 双引擎 + Room。\n原项目 © imsyy 及贡献者，AGPL-3.0。\nhttps://github.com/SPlayer-Dev/SPlayer-Next\n\n想边刷视频边听歌？在「播放工具」或「播放与音效引擎」中打开「允许与其他应用同时播放」。",
         )
         SheetActionRow(R.drawable.ic_refresh_cw, "检查上游更新") { vm.openSheet(ActiveSheet.UpdateCheck) }
         SheetActionRow(R.drawable.ic_info, "GNU AGPL v3") { vm.openSheet(ActiveSheet.License("LICENSE.txt", "GNU AGPL v3")) }
