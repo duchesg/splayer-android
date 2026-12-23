@@ -105,6 +105,71 @@ fun SheetHost(
     val sheet = ui.sheet
     if (sheet == ActiveSheet.None) return
 
+    val body: @Composable () -> Unit = {
+        when (sheet) {
+            ActiveSheet.None -> Unit
+            ActiveSheet.Settings -> Unit
+            ActiveSheet.Theme -> ThemeSheetContent(ui, vm)
+            ActiveSheet.OnlineSettings -> OnlineSettingsContent(lib, ui, vm)
+            ActiveSheet.Quality -> QualitySheetContent(ui, vm)
+            is ActiveSheet.PlaybackHelp -> PlaybackHelpContent(sheet.song, ui, playback, vm)
+            ActiveSheet.PerPlatform -> PerPlatformContent(lib, ui, vm)
+            is ActiveSheet.PlatformPicker -> PlatformPickerContent(lib, sheet.platform, ui, vm)
+            ActiveSheet.Region -> RegionSheetContent(ui, vm)
+            ActiveSheet.ProfileBackup -> ProfileBackupContent(vm, onExportProfile, onImportProfile)
+            ActiveSheet.Plugins -> PluginsSheetContent(ui, vm, onPickScripts)
+            is ActiveSheet.PluginDetail -> PluginDetailContent(lib, sheet.pluginId, ui, vm)
+            is ActiveSheet.PluginParams -> PluginParamsContent(lib, sheet.pluginId, ui, vm)
+            is ActiveSheet.PluginLogs -> PluginLogsContent(lib, sheet.pluginId, vm)
+            ActiveSheet.Market -> MarketSheetContent(ui, vm)
+            ActiveSheet.Servers -> ServersSheetContent(lib, ui, vm)
+            ActiveSheet.NeteaseAccount -> NeteaseAccountContent(lib, ui, vm, onRequestNotify)
+            is ActiveSheet.BrowseList -> BrowseListContent(sheet, vm, lib, playback.current?.id, onRequestNotify)
+            ActiveSheet.Channel -> ChannelSheetContent(ui, vm)
+            ActiveSheet.OpenLink -> OpenLinkContent(vm)
+            ActiveSheet.Imports -> ImportsContent(ui, lib, onPickFolder, onPickFiles, vm)
+            ActiveSheet.LyricOrder -> LyricOrderContent(lib, vm)
+            ActiveSheet.Storage -> StorageContent(lib, vm, onRequestNotify)
+            ActiveSheet.DownloadQuality -> DownloadQualityContent(lib, vm)
+            is ActiveSheet.EditTags -> MetadataContent(lib, vm, sheet.song)
+            ActiveSheet.Backup -> BackupContent(lib, vm)
+            ActiveSheet.Folders -> FoldersContent(lib, ui, onPickFolder, vm)
+            ActiveSheet.Sort -> SortContent(ui, vm)
+            ActiveSheet.Playlists -> PlaylistsContent(lib, ui, vm)
+            is ActiveSheet.EditPlaylist -> EditPlaylistContent(lib, sheet.name, playback, vm)
+            is ActiveSheet.AddToPlaylist -> AddToPlaylistContent(lib, sheet.tracks, ui, vm)
+            is ActiveSheet.Arrange -> ArrangeContent(lib, sheet, ui, playback, vm)
+            ActiveSheet.Queue -> QueueContent(lib, playback, vm, onRequestNotify)
+            is ActiveSheet.Supplements -> SupplementContent(lib, sheet.song, vm)
+            is ActiveSheet.SongOptions -> SongOptionsContent(lib, sheet.song, sheet.cloudPlaylist, sheet.browseParent, ui, playback, vm, onPickLyrics, onRequestNotify)
+            is ActiveSheet.Bookmark -> BookmarkContent(lib, sheet.song, playback, vm, onRequestNotify)
+            ActiveSheet.PreRoll -> PreRollContent(ui, vm)
+            ActiveSheet.Loop -> LoopContent(playback, vm)
+            ActiveSheet.Speed -> SpeedContent(playback, vm)
+            ActiveSheet.Sleep -> SleepContent(playback, vm)
+            is ActiveSheet.LyricPrefs -> LyricPrefsContent(lib, sheet.song, ui, vm, onPickLyrics)
+            is ActiveSheet.LyricMatch -> LyricMatchContent(lib, sheet.song, playback, vm)
+            is ActiveSheet.LyricExport -> LyricExportContent(lib, sheet.song, playback, vm)
+            is ActiveSheet.CopyLyrics -> CopyLyricsContent(lib, sheet.song, playback, vm)
+            ActiveSheet.AudioInfo -> AudioInfoContent(playback, vm)
+            ActiveSheet.PlayerTools -> PlayerToolsContent(playback, ui, vm)
+            ActiveSheet.DeviceAdapt -> DeviceAdaptContent(lib, ui, vm)
+            ActiveSheet.FmMode -> FmModeContent(lib, vm, onRequestNotify)
+            ActiveSheet.Lastfm -> LastfmContent(lib, ui, vm)
+            ActiveSheet.UpdateCheck -> UpdateCheckContent(vm)
+            ActiveSheet.Equalizer -> EqualizerContent(playback, vm)
+            ActiveSheet.AudioEngine -> AudioEngineContent(lib, ui, playback, vm)
+            ActiveSheet.Stats -> StatsContent(lib, vm)
+            ActiveSheet.Help -> HelpContent(vm)
+            ActiveSheet.About -> AboutContent(vm)
+            is ActiveSheet.License -> LicenseContent(lib, sheet.asset, sheet.title, vm)
+            is ActiveSheet.Comments -> CommentsContent(lib, sheet, vm)
+        }
+    }
+    if (ui.settingsOpen && sheet.isSettingsPage()) {
+        SettingsPage(sheet, body)
+        return
+    }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val maxSheetHeight = (LocalConfiguration.current.screenHeightDp * 0.84f).dp
 
@@ -150,65 +215,7 @@ fun SheetHost(
                 .navigationBarsPadding()
                 .padding(bottom = 12.dp),
         ) {
-            when (sheet) {
-                ActiveSheet.None -> Unit
-                ActiveSheet.Settings -> SettingsSheetContent(lib, ui, playback, vm)
-                ActiveSheet.Theme -> ThemeSheetContent(ui, vm)
-                ActiveSheet.OnlineSettings -> OnlineSettingsContent(lib, ui, vm)
-                ActiveSheet.Quality -> QualitySheetContent(ui, vm)
-                is ActiveSheet.PlaybackHelp -> PlaybackHelpContent(sheet.song, ui, playback, vm)
-                ActiveSheet.PerPlatform -> PerPlatformContent(lib, ui, vm)
-                is ActiveSheet.PlatformPicker -> PlatformPickerContent(lib, sheet.platform, ui, vm)
-                ActiveSheet.Region -> RegionSheetContent(ui, vm)
-                ActiveSheet.ProfileBackup -> ProfileBackupContent(vm, onExportProfile, onImportProfile)
-                ActiveSheet.Plugins -> PluginsSheetContent(ui, vm, onPickScripts)
-                is ActiveSheet.PluginDetail -> PluginDetailContent(lib, sheet.pluginId, ui, vm)
-                is ActiveSheet.PluginParams -> PluginParamsContent(lib, sheet.pluginId, ui, vm)
-                is ActiveSheet.PluginLogs -> PluginLogsContent(lib, sheet.pluginId, vm)
-                ActiveSheet.Market -> MarketSheetContent(ui, vm)
-                ActiveSheet.Servers -> ServersSheetContent(lib, ui, vm)
-                ActiveSheet.NeteaseAccount -> NeteaseAccountContent(lib, ui, vm, onRequestNotify)
-                is ActiveSheet.BrowseList -> BrowseListContent(sheet, vm, lib, playback.current?.id, onRequestNotify)
-                ActiveSheet.Channel -> ChannelSheetContent(ui, vm)
-                ActiveSheet.OpenLink -> OpenLinkContent(vm)
-                ActiveSheet.Imports -> ImportsContent(ui, lib, onPickFolder, onPickFiles, vm)
-                ActiveSheet.LyricOrder -> LyricOrderContent(lib, vm)
-                ActiveSheet.Storage -> StorageContent(lib, vm, onRequestNotify)
-                ActiveSheet.DownloadQuality -> DownloadQualityContent(lib, vm)
-                is ActiveSheet.EditTags -> MetadataContent(lib, vm, sheet.song)
-                ActiveSheet.Backup -> BackupContent(lib, vm)
-                ActiveSheet.Folders -> FoldersContent(lib, ui, onPickFolder, vm)
-                ActiveSheet.Sort -> SortContent(ui, vm)
-                ActiveSheet.Playlists -> PlaylistsContent(lib, ui, vm)
-                is ActiveSheet.EditPlaylist -> EditPlaylistContent(lib, sheet.name, playback, vm)
-                is ActiveSheet.AddToPlaylist -> AddToPlaylistContent(lib, sheet.tracks, ui, vm)
-                is ActiveSheet.Arrange -> ArrangeContent(lib, sheet, ui, playback, vm)
-                ActiveSheet.Queue -> QueueContent(lib, playback, vm, onRequestNotify)
-                is ActiveSheet.Supplements -> SupplementContent(lib, sheet.song, vm)
-                is ActiveSheet.SongOptions -> SongOptionsContent(lib, sheet.song, sheet.cloudPlaylist, sheet.browseParent, ui, playback, vm, onPickLyrics, onRequestNotify)
-                is ActiveSheet.Bookmark -> BookmarkContent(lib, sheet.song, playback, vm, onRequestNotify)
-                ActiveSheet.PreRoll -> PreRollContent(ui, vm)
-                ActiveSheet.Loop -> LoopContent(playback, vm)
-                ActiveSheet.Speed -> SpeedContent(playback, vm)
-                ActiveSheet.Sleep -> SleepContent(playback, vm)
-                is ActiveSheet.LyricPrefs -> LyricPrefsContent(lib, sheet.song, ui, vm, onPickLyrics)
-                is ActiveSheet.LyricMatch -> LyricMatchContent(lib, sheet.song, playback, vm)
-                is ActiveSheet.LyricExport -> LyricExportContent(lib, sheet.song, playback, vm)
-                is ActiveSheet.CopyLyrics -> CopyLyricsContent(lib, sheet.song, playback, vm)
-                ActiveSheet.AudioInfo -> AudioInfoContent(playback, vm)
-                ActiveSheet.PlayerTools -> PlayerToolsContent(playback, ui, vm)
-                ActiveSheet.DeviceAdapt -> DeviceAdaptContent(lib, ui, vm)
-                ActiveSheet.FmMode -> FmModeContent(lib, vm, onRequestNotify)
-                ActiveSheet.Lastfm -> LastfmContent(lib, ui, vm)
-                ActiveSheet.UpdateCheck -> UpdateCheckContent(vm)
-                ActiveSheet.Equalizer -> EqualizerContent(playback, vm)
-                ActiveSheet.AudioEngine -> AudioEngineContent(lib, ui, playback, vm)
-                ActiveSheet.Stats -> StatsContent(lib, vm)
-                ActiveSheet.Help -> HelpContent(vm)
-                ActiveSheet.About -> AboutContent(vm)
-                is ActiveSheet.License -> LicenseContent(lib, sheet.asset, sheet.title, vm)
-                is ActiveSheet.Comments -> CommentsContent(lib, sheet, vm)
-            }
+            body()
         }
     }
 }
@@ -221,91 +228,27 @@ private fun ScrollBody(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun SettingsSection(title: String, content: @Composable () -> Unit) {
-    SheetSectionHeader(title)
-    Column(
-        Modifier.fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(20.dp))
-            .padding(vertical = 2.dp),
-    ) { content() }
-}
-
-@Composable
-private fun SettingsSheetContent(lib: Library, ui: AppUiState, playback: PlaybackSnapshot, vm: AppViewModel) {
-    val themeNames = listOf("跟随系统", "浅色", "深色")
-    SheetHeader("设置") { vm.closeSheet() }
-    ScrollBody {
-        SettingsSection("音源与网络") {
-            SheetActionRow(R.drawable.ic_puzzle, "音源管理", "${ui.plugins.size} 个") { vm.openSheet(ActiveSheet.Plugins) }
-            SheetActionRow(R.drawable.ic_globe, "在线音源设置", CoreBridge.qualityName(ui.quality)) { vm.openSheet(ActiveSheet.OnlineSettings) }
-            SheetActionRow(R.drawable.ic_server, "自建曲库", "${ui.servers.size} 个") { vm.openSheet(ActiveSheet.Servers) }
-            SheetActionRow(R.drawable.ic_radio, "Last.fm 记录", if (app.splayer.mobile.LastfmAuth.current(lib) != null) "已连接" else null) { vm.openSheet(ActiveSheet.Lastfm) }
-        }
-        SettingsSection("曲库与存储") {
-            SheetActionRow(R.drawable.ic_list_music, "我的歌单", "${ui.playlistNames.size} 个") { vm.openSheet(ActiveSheet.Playlists) }
-            SheetActionRow(R.drawable.ic_folders, "音乐文件夹", "${ui.folders.size} 个") { vm.openSheet(ActiveSheet.Folders) }
-            SheetActionRow(R.drawable.ic_download, "下载与缓存") { vm.openSheet(ActiveSheet.Storage) }
-            SheetActionRow(R.drawable.ic_save, "曲库备份与恢复", "歌单和书签") { vm.openSheet(ActiveSheet.Backup) }
-            SheetActionRow(R.drawable.ic_chart_no_axes_column, "听歌统计") { vm.openSheet(ActiveSheet.Stats) }
-        }
-        SettingsSection("外观与播放") {
-            SheetActionRow(R.drawable.ic_sun, "外观与主题", themeNames.getOrElse(ui.themeMode) { "跟随系统" }) { vm.openSheet(ActiveSheet.Theme) }
-            SheetActionRow(R.drawable.ic_smartphone, "系统与设备适配") { vm.openSheet(ActiveSheet.DeviceAdapt) }
-            SheetActionRow(R.drawable.ic_type, "歌词设置") { vm.openSheet(ActiveSheet.LyricPrefs(playback.current)) }
-            SheetActionRow(R.drawable.ic_audio_lines, "播放与音效引擎", if (playback.crossfadeSec > 0) "交叉 ${playback.crossfadeSec}s" else if (playback.gaplessEnabled) "无缝" else null) { vm.openSheet(ActiveSheet.AudioEngine) }
-            SheetActionRow(R.drawable.ic_audio_waveform, "10 段均衡器", if (playback.eqEnabled) (EqPresets.byId(playback.eqPresetId)?.label ?: "自定义") else "已关闭") { vm.openSheet(ActiveSheet.Equalizer) }
-            SheetActionRow(R.drawable.ic_bookmark, "跳回书签时提前", "${ui.leadSeconds} 秒") { vm.openSheet(ActiveSheet.PreRoll) }
-            if (playback.current != null) SheetActionRow(R.drawable.ic_timer, "定时暂停") { vm.openSheet(ActiveSheet.Sleep) }
-        }
-        SettingsSection("其他") {
-            SheetActionRow(R.drawable.ic_circle_help, "手势与使用方法") { vm.openSheet(ActiveSheet.Help) }
-            SheetActionRow(R.drawable.ic_refresh_cw, "检查更新") { vm.openSheet(ActiveSheet.UpdateCheck) }
-            SheetActionRow(R.drawable.ic_info, "关于 SPlayer Next", "0.5.1") { vm.openSheet(ActiveSheet.About) }
-        }
-    }
-}
-
-@Composable
 private fun ThemeSheetContent(ui: AppUiState, vm: AppViewModel) {
-    val modes = listOf(
-        Triple(0, R.drawable.ic_smartphone, "跟随系统"),
-        Triple(1, R.drawable.ic_sun, "浅色"),
-        Triple(2, R.drawable.ic_moon, "深色"),
-    )
     SheetHeader("外观与主题") { vm.openSheet(ActiveSheet.Settings) }
     ScrollBody {
-        modes.forEach { (id, icon, label) ->
-            SheetActionRow(icon, label, selected = ui.themeMode == id) { vm.setThemeMode(id) }
-        }
-        SheetDivider()
+        ThemeSamples(ui, vm)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            SheetActionRow(
-                if (ui.dynamicColor) R.drawable.ic_circle_check else R.drawable.ic_settings_2,
-                "Material You 动态取色",
-                if (ui.dynamicColor) "已开启" else "已关闭",
-                selected = ui.dynamicColor,
-            ) { vm.setDynamicColor(!ui.dynamicColor) }
+            PreferenceSwitch("动态取色", "使用系统壁纸的主题色", ui.dynamicColor, vm::setDynamicColor)
         }
-        SheetActionRow(
-            if (ui.amoledBlack) R.drawable.ic_circle_check else R.drawable.ic_moon,
-            "AMOLED 纯黑背景",
-            if (ui.amoledBlack) "已开启" else "已关闭",
-            selected = ui.amoledBlack,
-        ) { vm.setAmoledBlack(!ui.amoledBlack) }
-        SheetNote("动态取色使用系统壁纸主题色（Android 12+）。关闭后使用 SPlayer 默认绯红 MD3 色板。")
+        PreferenceSwitch("纯黑背景", "在深色模式中使用纯黑底色", ui.amoledBlack, vm::setAmoledBlack)
     }
 }
 
 @Composable
 internal fun OptionToggleRow(lib: Library, revision: Int, label: String, key: String, default: Boolean, vm: AppViewModel) {
     val on = remember(revision, key) { CoreBridge.getBool(lib, key, default) }
-    SheetActionRow(
-        if (on) R.drawable.ic_circle_check else R.drawable.ic_settings_2,
-        label,
-        if (on) "已开启" else "已关闭",
-        selected = on,
-    ) { vm.toggleOnlineOption(key, default) }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(14.dp))
+        .toggleable(value = on, role = Role.Switch) { vm.toggleOnlineOption(key, default) }
+        .padding(horizontal = 12.dp).heightIn(min = 56.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        Switch(checked = on, onCheckedChange = null)
+    }
 }
 
 @Composable
@@ -1241,168 +1184,6 @@ private fun QueueContent(lib: Library, playback: PlaybackSnapshot, vm: AppViewMo
 }
 
 @Composable
-private fun SongOptionsContent(
-    lib: Library,
-    song: SongItem,
-    cloudPlaylist: BrowseItem?,
-    browseParent: ActiveSheet.BrowseList?,
-    ui: AppUiState,
-    playback: PlaybackSnapshot,
-    vm: AppViewModel,
-    onPickLyrics: (SongItem) -> Unit,
-    onRequestNotify: () -> Unit,
-) {
-    val context = LocalContext.current
-    val isCurrent = playback.current?.id == song.id
-    val liked = CoreBridge.isLiked(lib, song.id)
-    val mark = CoreBridge.markOf(lib, song.id)
-    SheetHeader(song.title) { vm.closeSheet() }
-    ScrollBody {
-        if (!isCurrent) {
-            SheetActionRow(R.drawable.ic_play, "立即播放") {
-                onRequestNotify()
-                val ctxList = if (ui.tab == 4) ui.onlineResults else vm.visibleLocalRows(ui)
-                val queueList = if (ctxList.any { it.id == song.id }) ctxList else CoreBridge.localQueue(lib, song)
-                PlaybackHub.open(lib, song, queueList.ifEmpty { listOf(song) }, 0)
-                vm.setExpanded(true)
-                vm.closeSheet()
-            }
-            if (playback.current != null) {
-                SheetActionRow(R.drawable.ic_list_start, "下一首播放") {
-                    PlaybackHub.enqueueNext(lib, song)
-                    vm.showMessage("已设为下一首")
-                    vm.closeSheet()
-                }
-            }
-        }
-        SheetActionRow(if (liked) R.drawable.ic_heart_fill else R.drawable.ic_heart, if (liked) "取消喜欢" else "添加到我喜欢", selected = liked) {
-            CoreBridge.flipLike(lib, song)
-            vm.closeSheet()
-        }
-        SheetActionRow(R.drawable.ic_list_plus, "加入歌单") { vm.openSheet(ActiveSheet.AddToPlaylist(listOf(song))) }
-        if (cloudPlaylist == null) {
-            SheetActionRow(R.drawable.ic_check_check, "多选歌曲") {
-                vm.enterSelection(song)
-                vm.closeSheet()
-            }
-        }
-        if (cloudPlaylist != null && cloudPlaylist.editable && browseParent != null) {
-            SheetActionRow(R.drawable.ic_list_end, "移出云歌单「${cloudPlaylist.title}」", destructive = true) {
-                vm.removeTrackFromNeteasePlaylist(browseParent, cloudPlaylist, song)
-            }
-        }
-        if (ui.activePlaylist.isNotEmpty()) {
-            SheetActionRow(R.drawable.ic_arrow_up, "移到歌单首位") {
-                CoreBridge.moveSongToTopInPlaylist(lib, ui.activePlaylist, song.id)
-                vm.closeSheet()
-            }
-            SheetActionRow(R.drawable.ic_list_end, "移出当前歌单") {
-                CoreBridge.removeSongFromPlaylist(lib, ui.activePlaylist, song.id)
-                vm.closeSheet()
-            }
-        }
-        if (isCurrent || mark >= 0) {
-            SheetActionRow(R.drawable.ic_bookmark, "听歌书签", if (mark < 0) "记录当前位置" else CoreBridge.formatTime(mark)) {
-                vm.openSheet(ActiveSheet.Bookmark(song))
-            }
-        }
-        if (song.isOnline) {
-            if (isCurrent && playback.failure.isNotEmpty() && CoreBridge.publicSongLink(song) != null) {
-                SheetActionRow(R.drawable.ic_search, "播放失败详情与其他版本") { vm.openSheet(ActiveSheet.PlaybackHelp(song)) }
-            }
-            if (app.splayer.mobile.Downloads.supports(song)) {
-                val task = app.splayer.mobile.Downloads.get(song.id)
-                SheetActionRow(R.drawable.ic_download, if (task == null) "下载到本机" else "下载与缓存", task?.state?.label) {
-                    fun begin() {
-                        onRequestNotify()
-                        app.splayer.mobile.Downloads.start(lib, song)?.let { lib.message(it) }
-                        vm.openSheet(ActiveSheet.Storage)
-                    }
-                    if (task != null) vm.openSheet(ActiveSheet.Storage)
-                    else if (app.splayer.mobile.Downloads.needsPlugin(song) &&
-                        !CoreBridge.getBool(lib, "offline.allowPlugin", false)) {
-                        vm.openDialog(ActiveDialog.Confirm("允许脚本下载？",
-                            "将使用已启用且获准联网的音源脚本下载歌曲。请只下载你有权保存的音频。之后可在「下载与缓存」中关闭。", "开启并下载") {
-                            CoreBridge.setBool(lib, "offline.allowPlugin", true)
-                            begin()
-                        })
-                    } else begin()
-                }
-            }
-            if (app.splayer.mobile.ScriptExtras.eligible(song)) {
-                SheetActionRow(R.drawable.ic_puzzle, "用脚本补充信息", "匹配歌词、封面与评论") {
-                    vm.openSheet(ActiveSheet.Supplements(song))
-                }
-            }
-            if (CoreBridge.hasComments(lib, song)) SheetActionRow(R.drawable.ic_quote, "歌曲评论") { vm.openComments(song, true, 1) }
-            SheetActionRow(R.drawable.ic_puzzle, "音源管理", song.sourceLabel) { vm.openSheet(ActiveSheet.Plugins) }
-            if (isCurrent) SheetActionRow(R.drawable.ic_refresh_cw, "重新解析并播放") { PlaybackHub.reloadCurrent(true); vm.closeSheet() }
-            SheetActionRow(R.drawable.ic_audio_lines, "播放音质", CoreBridge.qualityName(ui.quality)) { vm.openSheet(ActiveSheet.Quality) }
-            if (song.source == "itunes" && song.externalLink.isNotEmpty()) {
-                SheetActionRow(R.drawable.ic_link, "在 Apple Music 打开") {
-                    runCatching {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(CoreBridge.https(song.externalLink))))
-                    }.onFailure { vm.showMessage("无法打开链接") }
-                    vm.closeSheet()
-                }
-            }
-        }
-        if (CoreBridge.findSong(lib, song.id) != null) {
-            if (!song.isOnline) SheetActionRow(R.drawable.ic_pencil_line, "编辑曲目信息", "仅本机") {
-                vm.openSheet(ActiveSheet.EditTags(song))
-            }
-            SheetActionRow(R.drawable.ic_mic_vocal, "选择本地歌词", if (song.lyricUri.isEmpty()) "同步歌词" else "重新关联") {
-                vm.closeSheet()
-                onPickLyrics(song)
-            }
-        }
-        if (isCurrent) {
-            SheetActionRow(R.drawable.ic_type, "歌词设置") { vm.openSheet(ActiveSheet.LyricPrefs(song)) }
-            SheetActionRow(R.drawable.ic_audio_lines, "播放与音效引擎") { vm.openSheet(ActiveSheet.AudioEngine) }
-            SheetActionRow(R.drawable.ic_audio_waveform, "音频流信息") { vm.openSheet(ActiveSheet.AudioInfo) }
-            SheetActionRow(R.drawable.ic_audio_waveform, "10 段均衡器") { vm.openSheet(ActiveSheet.Equalizer) }
-            SheetActionRow(R.drawable.ic_repeat, "A-B 循环") { vm.openSheet(ActiveSheet.Loop) }
-            SheetActionRow(R.drawable.ic_timer, "定时暂停") { vm.openSheet(ActiveSheet.Sleep) }
-        }
-        SheetActionRow(R.drawable.ic_share_2, "分享歌曲信息") {
-            val publicUrl = CoreBridge.publicSongLink(song)
-            val shareText = buildString {
-                append(song.title)
-                if (song.artist.isNotBlank()) append(" - ").append(song.artist)
-                if (!publicUrl.isNullOrBlank()) append('\n').append(publicUrl)
-            }
-            runCatching {
-                context.startActivity(
-                    Intent.createChooser(
-                        Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, shareText),
-                        "分享歌曲",
-                    ),
-                )
-            }.onFailure { vm.showMessage("未找到可用的分享应用") }
-            vm.closeSheet()
-        }
-        SheetActionRow(R.drawable.ic_info, "歌曲信息") {
-            val lrcDesc = when {
-                isCurrent && playback.lyrics != null -> playback.lyrics.source + " · " + playback.lyrics.format +
-                    if (playback.lyrics.wordTimed) " · 逐字" else " · 逐行"
-                song.lyricUri.isNotEmpty() -> "已关联本地歌词"
-                else -> "未关联外置歌词"
-            }
-            vm.openDialog(ActiveDialog.Info("歌曲信息", "${song.title}\n${song.artist}\n${song.album}\n\n时长  ${CoreBridge.formatTime(song.durationMs)}\n$lrcDesc"))
-        }
-        if (CoreBridge.findSong(lib, song.id) != null) {
-            SheetActionRow(R.drawable.ic_trash_2, if (song.isOnline) "移除在线记录" else "从音乐库移除", destructive = true) {
-                vm.openDialog(ActiveDialog.Confirm("从音乐库移除？", "将清除本应用中的收藏、书签与播放记录，手机原文件会保留。", "移除") {
-                    PlaybackHub.removeFromQueue(song)
-                    CoreBridge.forgetSong(lib, song)
-                    vm.closeSheet()
-                })
-            }
-        }
-    }
-}
-
-@Composable
 private fun BookmarkContent(lib: Library, song: SongItem, playback: PlaybackSnapshot, vm: AppViewModel, onRequestNotify: () -> Unit) {
     val mark = CoreBridge.markOf(lib, song.id)
     val isCurrent = playback.current?.id == song.id
@@ -1589,10 +1370,25 @@ private fun LyricPrefsContent(lib: Library, song: SongItem?, ui: AppUiState, vm:
     }
     SheetHeader("歌词设置") { vm.closeSheet() }
     ScrollBody {
-        OptionToggleRow(lib, ui.dataVersion, "逐字高亮", "lyrics.sweep", true, vm)
-        OptionToggleRow(lib, ui.dataVersion, "估算逐字时间", "lyrics.estimate", false, vm)
-        OptionToggleRow(lib, ui.dataVersion, "歌词页屏幕常亮", "lyrics.keepScreenOn", false, vm)
-        SheetNote("有逐字时间时按原词高亮。打开估算后，普通逐行歌词会按这一行的时长平均分配。")
+        val highlight = remember(ui.dataVersion) { CoreBridge.getBool(lib, "lyrics.sweep", true) }
+        val generate = remember(ui.dataVersion) { CoreBridge.getBool(lib, "lyrics.estimate", true) }
+        PreferenceSwitch("逐字高亮", "随播放进度点亮当前歌词", highlight) {
+            vm.toggleOnlineOption("lyrics.sweep", true)
+        }
+        PreferenceSwitch("自动生成逐字效果",
+            if (highlight) "缺少逐字时间时，按每句时长估算" else "开启逐字高亮后生效",
+            generate) {
+            vm.toggleOnlineOption("lyrics.estimate", true)
+        }
+        PreferenceSwitch("逐字动效", "正在唱的字轻微上浮，长音更突出", CoreBridge.getBool(lib, "lyrics.motion", true)) {
+            vm.toggleOnlineOption("lyrics.motion", true)
+        }
+        PreferenceSwitch("远处歌词模糊", "淡化远处歌词，拖动时恢复清晰", CoreBridge.getBool(lib, "lyrics.blur", true)) {
+            vm.toggleOnlineOption("lyrics.blur", true)
+        }
+        PreferenceSwitch("歌词页屏幕常亮", "查看歌词时保持屏幕点亮", CoreBridge.getBool(lib, "lyrics.keepScreenOn", false)) {
+            vm.toggleOnlineOption("lyrics.keepScreenOn", false)
+        }
         SheetActionRow(R.drawable.ic_list_ordered, "歌词来源与格式", "本地歌词库") { vm.openSheet(ActiveSheet.LyricOrder) }
         Text("歌词字号  ${ui.lyricSizeSp} sp", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp))
         Slider(
@@ -1715,6 +1511,11 @@ private fun LyricPrefsContent(lib: Library, song: SongItem?, ui: AppUiState, vm:
 
 @Composable
 private fun ConcurrentPlaybackSwitch(checked: Boolean) {
+    PreferenceSwitch("允许与其他应用同时播放", "刷视频时继续播放音乐", checked, PlaybackHub::setAllowConcurrentPlayback)
+}
+
+@Composable
+private fun PreferenceSwitch(title: String, note: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1724,16 +1525,16 @@ private fun ConcurrentPlaybackSwitch(checked: Boolean) {
             .toggleable(
                 value = checked,
                 role = Role.Switch,
-                onValueChange = PlaybackHub::setAllowConcurrentPlayback,
+                onValueChange = onChange,
             )
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("允许与其他应用同时播放", style = MaterialTheme.typography.bodyLarge)
+            Text(title, style = MaterialTheme.typography.bodyLarge)
             Text(
-                "刷视频时继续播放音乐",
+                note,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1931,7 +1732,7 @@ private fun HelpContent(vm: AppViewModel) {
             "选择文件夹会读取子文件夹、同名歌词和 MP3 内嵌同步歌词。在歌词设置中可选择本地歌词库、调整来源和格式顺序。\n\n" +
                 "轻点歌曲播放。迷你播放栏左右滑动切歌，上滑或点按展开。竖屏时点封面或左右滑动切换歌词，点歌词跳转。下拉封面或顶部收起，横屏时封面和歌词并排显示。\n\n" +
                 "点书签图标保存位置，每首歌保留一个书签。在「书签」页点歌曲即可从书签处播放。\n\n" +
-                "长按歌曲可设为下一首、喜欢、加入歌单或移出曲库。",
+                "点歌曲旁的更多按钮可设为下一首、喜欢、加入歌单或移出曲库。长按歌曲可多选。",
         )
     }
 }
@@ -1993,7 +1794,7 @@ private fun AboutContent(vm: AppViewModel) {
     SheetHeader("SPlayer Next") { vm.openSheet(ActiveSheet.Settings) }
     ScrollBody {
         SheetNote(
-            "非官方 Android 移植版 · 0.5.1\n基于 SPlayer-Next v1.2.1，Jetpack Compose Material 3 + Media3 双引擎 + Room。\n原项目 © imsyy 及贡献者，AGPL-3.0。\nhttps://github.com/SPlayer-Dev/SPlayer-Next\n\n想边刷视频边听歌？在「播放工具」或「播放与音效引擎」中打开「允许与其他应用同时播放」。",
+            "非官方 Android 移植版 · 0.6.0\n基于 SPlayer-Next v1.2.1，Jetpack Compose Material 3 + Media3 双引擎 + Room。\n原项目 © imsyy 及贡献者，AGPL-3.0。\nhttps://github.com/SPlayer-Dev/SPlayer-Next\n\n播放页随封面变色。可以在「设置」里搜索音源、歌词、音效和其他偏好。",
         )
         SheetActionRow(R.drawable.ic_refresh_cw, "检查上游更新") { vm.openSheet(ActiveSheet.UpdateCheck) }
         SheetActionRow(R.drawable.ic_info, "GNU AGPL v3") { vm.openSheet(ActiveSheet.License("LICENSE.txt", "GNU AGPL v3")) }

@@ -21,7 +21,7 @@ final class Servers {
             this.id=id;this.kind=kind;this.name=name;this.base=base;this.user=user;
         }
         boolean sub(){return kind.equals("Subsonic");}
-        String auth(){return "MediaBrowser Client=\"SPlayer\", Device=\"Android\", DeviceId=\""+id+"\", Version=\"0.5.1\"";}
+        String auth(){return "MediaBrowser Client=\"SPlayer\", Device=\"Android\", DeviceId=\""+id+"\", Version=\"0.6.0\"";}
         String token(String password)throws Exception{
             String salt=UUID.randomUUID().toString().replace("-","");
             byte[] bytes=MessageDigest.getInstance("MD5").digest((password+salt).getBytes(StandardCharsets.UTF_8));

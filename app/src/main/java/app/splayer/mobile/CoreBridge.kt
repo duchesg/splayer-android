@@ -520,12 +520,14 @@ object CoreBridge {
     }
 
     // Stats
-    fun stats(lib: Library): List<StatEntry> {
+    // Background readers supply their immutable UI snapshot instead of reading the live song map.
+    @JvmOverloads
+    fun stats(lib: Library, songs: List<SongItem> = CoreBridge.songs(lib)): List<StatEntry> {
         val prefs = lib.prefs
-        return lib.snapshotSongs().mapNotNull { s ->
+        return songs.mapNotNull { s ->
             val p = prefs.getInt("plays:${s.id}", 0)
             val l = prefs.getLong("listened:${s.id}", 0L)
-            if (p == 0 && l == 0L) null else StatEntry(s.toItem(), p, l)
+            if (p == 0 && l == 0L) null else StatEntry(s, p, l)
         }.sortedByDescending { it.listenedMs }
     }
     fun addPlayCount(lib: Library, songId: String) {

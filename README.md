@@ -1,6 +1,6 @@
 # SPlayer Next Android (`splayer-android`)
 
-非官方原生 **Android 移植版**（当前版本 **`0.5.1`**，`versionCode 24`，包名 `app.splayer.mobile`），功能与协议参考桌面端 [SPlayer-Dev/SPlayer-Next](https://github.com/SPlayer-Dev/SPlayer-Next) 稳定版基线 **`v1.2.1`**。
+非官方原生 **Android 移植版**（当前版本 **`0.6.0`**，`versionCode 26`，包名 `app.splayer.mobile`），功能与协议参考桌面端 [SPlayer-Dev/SPlayer-Next](https://github.com/SPlayer-Dev/SPlayer-Next) 稳定版基线 **`v1.2.1`**。
 
 > **声明 / Disclaimer**
 > - 本项目为**非官方**个人开源移植，与原作者及各音乐平台无隶属关系。
@@ -9,13 +9,13 @@
 
 ---
 
-## 0.5.1 更新
+## 0.6.0 更新
 
-[下载签名 APK](https://github.com/duchesg/splayer-android/releases/download/v0.5.1/SPlayer-Next-0.5.1.apk) · [版本说明](https://github.com/duchesg/splayer-android/releases/tag/v0.5.1) · [使用指南](GUIDE.md)
+[下载签名 APK](https://github.com/duchesg/splayer-android/releases/download/v0.6.0/SPlayer-Next-0.6.0.apk) · [版本说明](https://github.com/duchesg/splayer-android/releases/tag/v0.6.0) · [使用指南](GUIDE.md)
 
-- **边刷视频边听歌**。在播放页点底部波形图标，或进入「设置 → 播放与音效引擎」，打开「允许与其他应用同时播放」。开关默认关闭，切换立即生效，重启后保留。
-- 修复音乐被其他应用打断后，有时要点两次才能恢复播放的问题。
-- 本次发布包含 0.5.0 的界面调整。迷你播放栏支持上滑展开和左右切歌，竖屏可轻扫封面切换歌词，宽屏横向布局同时显示封面和歌词。
+- **音乐库与发现**。音乐库展示唱片封套，歌手与专辑可按网格浏览。原「在线」入口改名为「发现」。横滑私人 FM 可切换到「今日精选」，歌单由本机收藏和最近播放生成。
+- **播放与歌词**。迷你播放栏新增环形进度，播放页随封面取色。支持逐字轻抬、长音强调和远处歌词模糊。普通逐行歌词默认按时间估算逐字进度，保留原有逐字时间。
+- **独立设置页**。输入「同时播放」「逐字」或「EQ」快速定位设置。修复了切换到播放页后搜索框粘贴菜单仍悬在屏幕上的问题。
 
 ## 核心特性
 
@@ -26,6 +26,7 @@
 - JSON 曲库备份与预览合并、离线下载队列（断点续传、独立音质、导出）与 **LRU 音频缓存**（`128M / 256M / 512M / 1 GB` 可选）。
 
 ### 播放引擎与音效
+- 在「播放工具」或「设置 → 播放与音效引擎」打开「允许与其他应用同时播放」，可在刷视频时继续听歌。
 - **Media3 双轨播放器**：无缝播放、下一曲预载、交叉淡化、暂停/恢复微淡入淡出、25fps FFT 频谱。
 - **应用内 DSP 管线**：10 段均衡器、前置增益、8 组预设、ReplayGain / 动态响度均衡、软限幅器、变速变调、A-B 循环。
 - **音频流信息面板**：采样率 / 位深 / 比特率 / 声道 / 编码 / 输出设备 / Spatializer 状态 / 耳机断开自动暂停。
@@ -70,7 +71,7 @@
   - **请务必自行妥善保管签名密钥，切勿提交到仓库。**
 
 ### 自动化检查
-- 运行 `checks/Run.ps1`（需传入 `-JdkHome`、`-PlatformJar`、`-JsonJar`），覆盖源码安全、加密、本地/内嵌/逐字歌词、匹配导出、播放、多选与云歌单逻辑（共 419 项 JVM + JS 检查）。
+- 运行 `checks/Run.ps1`（需传入 `-JdkHome`、`-PlatformJar`、`-JsonJar`），覆盖源码安全、加密、本地/内嵌/逐字歌词、匹配导出、播放、多选与云歌单逻辑（468 项 JVM 断言和离线 JS 检查）。
 - 改动 `runtime/bridge.js` 后，请在 `runtime/` 下运行 `npm ci --ignore-scripts && node build.mjs` 重新生成 `app/src/main/assets/tools.js`。
 
 ---

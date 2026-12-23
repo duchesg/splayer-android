@@ -1,10 +1,24 @@
 package app.splayer.mobile.ui
 
+import android.os.Build
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.sp
+import app.splayer.mobile.Haptics
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -28,16 +42,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,27 +72,41 @@ fun MiniPlayerBar(
     } else 0f
 
     val scheme = MaterialTheme.colorScheme
-    val coverTone = remember(song.id, playback.cover) { extractToneColor(playback.cover, song) }
-    val background by animateColorAsState(
-        lerp(scheme.surfaceContainerHigh, coverTone, 0.10f), tween(380), label = "barTint",
+    val view = LocalView.current
+    val art = playback.cover?.takeUnless { it.isRecycled }
+    val tones = remember(song.id, art) { coverPalette(art, song) }
+    val dark = scheme.surface.luminance() < .42f
+    val left by animateColorAsState(
+        lerp(scheme.surfaceContainerHigh, tones.first, if (dark) .52f else .13f),
+        tween(520), label = "miniCover",
     )
-    var drag by remember { mutableFloatStateOf(0f) }
-    val shift by animateFloatAsState(drag * 0.16f, tween(if (drag == 0f) 170 else 40), label = "barLift")
+    val right by animateColorAsState(
+        lerp(scheme.surfaceContainer, tones.second, if (dark) .38f else .055f),
+        tween(520), label = "miniActions",
+    )
+    var drag by remember(song.id) { mutableFloatStateOf(0f) }
+    var horizontal by remember(song.id) { mutableFloatStateOf(0f) }
+    val shift by animateFloatAsState(drag * .30f, spring(stiffness = 650f), label = "barLift")
+    val drift by animateFloatAsState(horizontal * .22f, spring(stiffness = 610f), label = "miniSlide")
+    val shape = RoundedCornerShape(25.dp)
     Surface(
-        color = background,
-        shape = RoundedCornerShape(23.dp),
+        color = right, shape = shape, shadowElevation = if (dark) 3.dp else 6.dp,
+        border = BorderStroke(.7.dp, Color.White.copy(alpha = if (dark) .12f else .64f)),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 5.dp)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
             .graphicsLayer { translationY = shift }
             .pointerInput(song.id) {
-                var dx = 0f
                 detectHorizontalDragGestures(
-                    onDragStart = { dx = 0f },
-                    onHorizontalDrag = { _, d -> dx += d },
+                    onDragStart = { horizontal = 0f },
+                    onHorizontalDrag = { _, d -> horizontal = (horizontal + d).coerceIn(-160.dp.toPx(), 160.dp.toPx()) },
+                    onDragCancel = { horizontal = 0f },
                     onDragEnd = {
-                        if (dx > 54.dp.toPx()) PlaybackHub.step(-1)
-                        else if (dx < -54.dp.toPx()) PlaybackHub.step(1)
+                        if (kotlin.math.abs(horizontal) > 54.dp.toPx()) {
+                            Haptics.tick(view)
+                            PlaybackHub.step(if (horizontal > 0) -1 else 1)
+                        }
+                        horizontal = 0f
                     },
                 )
             }
@@ -90,55 +115,59 @@ fun MiniPlayerBar(
                     onVerticalDrag = { _, d -> drag = (drag + d).coerceIn(-100.dp.toPx(), 0f) },
                     onDragCancel = { drag = 0f },
                     onDragEnd = {
-                        if (drag < -32.dp.toPx()) onExpand()
+                        if (drag < -32.dp.toPx()) { Haptics.tick(view); onExpand() }
                         drag = 0f
                     },
                 )
             }
-            .clickable(onClick = onExpand),
+            .clickable(onClickLabel = "展开播放器", onClick = onExpand),
     ) {
-        Column {
+        BoxWithConstraints(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(left, right)))) {
+            val next = maxWidth >= 332.dp
+            if (Build.VERSION.SDK_INT >= 31 && art != null) {
+                // A small, self-contained blurred layer avoids reading pixels behind the bar.
+                Image(art.asImageBitmap(), null, Modifier.matchParentSize()
+                    .graphicsLayer { alpha = if (dark) .18f else .085f }
+                    .blur(26.dp), contentScale = ContentScale.Crop)
+            }
             Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 63.dp).padding(start = 10.dp, end = 4.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 9.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                SongArtwork(
-                    lib = lib, song = song, modifier = Modifier.size(44.dp), cornerRadius = 14.dp,
-                    preloaded = playback.cover, fetchOnline = song.isOnline,
-                )
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f).padding(end = 6.dp)) {
-                    Text(
-                        song.title, style = MaterialTheme.typography.titleMedium,
-                        color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        when {
+                Row(Modifier.weight(1f).graphicsLayer { translationX = drift }.padding(end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    SongArtwork(lib, song, Modifier.size(46.dp), cornerRadius = 16.dp,
+                        preloaded = art, fetchOnline = song.isOnline)
+                    Spacer(Modifier.width(11.dp))
+                    Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                        Text(song.title, style = MaterialTheme.typography.titleMedium, fontSize = 15.sp,
+                            color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(when {
                             playback.failure.isNotEmpty() -> "播放失败 · 查看详情"
                             playback.isResolving -> playback.origin.ifEmpty { "正在解析…" }
                             else -> song.artist
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (playback.failure.isNotEmpty()) scheme.error else scheme.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                IconButton(onClick = { onRequestNotify(); PlaybackHub.toggle(lib) }) {
-                    Box(Modifier.size(40.dp).clip(CircleShape).background(scheme.primary), contentAlignment = Alignment.Center) {
-                        PlayPauseGlyph(playback.isPlaying, scheme.onPrimary, Modifier.size(21.dp))
+                        }, style = MaterialTheme.typography.bodyMedium,
+                            color = if (playback.failure.isNotEmpty()) scheme.error else scheme.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
+                }
+                IconButton(onClick = { onRequestNotify(); Haptics.tick(view); PlaybackHub.toggle(lib) }) {
+                    Box(Modifier.size(39.dp).drawBehind {
+                        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
+                            width = 2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                        drawCircle(scheme.onSurface.copy(alpha = .14f), style = stroke)
+                        drawArc(scheme.onSurface, -90f, 360f * progress, false, style = stroke)
+                    }, contentAlignment = Alignment.Center) {
+                        PlayPauseGlyph(playback.isPlaying, scheme.onSurface, Modifier.size(20.dp))
+                    }
+                }
+                if (next) IconButton(onClick = { Haptics.tick(view); PlaybackHub.step(1) }) {
+                    Icon(painterResource(R.drawable.ic_skip_forward_fill), "下一首", tint = scheme.onSurface, modifier = Modifier.size(19.dp))
                 }
                 IconButton(onClick = onQueue) {
                     Icon(painterResource(R.drawable.ic_list_music), "播放队列", tint = scheme.onSurface, modifier = Modifier.size(21.dp))
                 }
             }
-            LinearProgressIndicator(
-                progress = { progress },
-                modifier = Modifier.fillMaxWidth().height(2.dp),
-                color = scheme.primary,
-                trackColor = Color.Transparent,
-                strokeCap = StrokeCap.Butt, gapSize = 0.dp, drawStopIndicator = {},
-            )
         }
     }
 }

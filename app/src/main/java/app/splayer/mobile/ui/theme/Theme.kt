@@ -15,6 +15,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
@@ -24,7 +25,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 
 private val SPlayerLightColors = lightColorScheme(
-    primary = Color(0xFFAC3647),
+    primary = Color(0xFFC02E52),
     onPrimary = Color(0xFFFFFFFF),
     primaryContainer = Color(0xFFFFDADC),
     onPrimaryContainer = Color(0xFF410013),
@@ -52,7 +53,7 @@ private val SPlayerLightColors = lightColorScheme(
 )
 
 private val SPlayerDarkColors = darkColorScheme(
-    primary = Color(0xFFFFB2B9),
+    primary = Color(0xFFFF9DB4),
     onPrimary = Color(0xFF5E0D0C),
     primaryContainer = Color(0xFF852034),
     onPrimaryContainer = Color(0xFFFFDADC),
@@ -64,9 +65,9 @@ private val SPlayerDarkColors = darkColorScheme(
     onTertiary = Color(0xFF3C2E18),
     tertiaryContainer = Color(0xFF4B3D28),
     onTertiaryContainer = Color(0xFFF7E7CE),
-    background = Color(0xFF111014),
+    background = Color(0xFF101013),
     onBackground = Color(0xFFECEAF0),
-    surface = Color(0xFF111014),
+    surface = Color(0xFF101013),
     onSurface = Color(0xFFECEAF0),
     surfaceVariant = Color(0xFF36333C),
     onSurfaceVariant = Color(0xFFAFAAB6),
@@ -120,6 +121,15 @@ fun SPlayerTheme(
         else -> SPlayerLightColors
     }
 
+    // Keep album art distinct from the surrounding canvas, including with wallpaper colors.
+    val neutral = if (dark) SPlayerDarkColors else SPlayerLightColors
+    val balanced = baseScheme.copy(
+        background = lerp(baseScheme.background, neutral.background, .60f),
+        surface = lerp(baseScheme.surface, neutral.surface, .60f),
+        surfaceContainerLow = lerp(baseScheme.surfaceContainerLow, neutral.surfaceContainerLow, .54f),
+        surfaceContainer = lerp(baseScheme.surfaceContainer, neutral.surfaceContainer, .54f),
+        surfaceContainerHigh = lerp(baseScheme.surfaceContainerHigh, neutral.surfaceContainerHigh, .54f),
+    )
     val colorScheme = if (dark && amoledBlack) {
         baseScheme.copy(
             background = Color.Black,
@@ -131,7 +141,7 @@ fun SPlayerTheme(
             surfaceContainerHighest = Color(0xFF242428),
         )
     } else {
-        baseScheme
+        balanced
     }
 
     val view = LocalView.current

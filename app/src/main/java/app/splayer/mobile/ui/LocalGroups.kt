@@ -7,26 +7,35 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.splayer.mobile.Library
-import app.splayer.mobile.R
 import app.splayer.mobile.SongItem
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 enum class LocalView(val label: String) { Songs("歌曲"), Artists("歌手"), Albums("专辑") }
 data class LocalGroup(val title: String, val owner: String = "")
@@ -47,16 +56,26 @@ internal fun LocalTabs(ui: AppUiState, vm: AppViewModel) {
     val chosen = if (ui.tab == 3) LocalView.entries.size + 1 else ui.localView.ordinal
     val labels = remember { LocalView.entries.map { it.label } + listOf("歌单", "最近") }
     val colors = MaterialTheme.colorScheme
-    val minWidth = with(LocalDensity.current) { 32.sp.toDp() + 14.dp }
+    val density = LocalDensity.current
+    val minWidth = with(density) { (32.sp.toDp() + 14.dp).coerceAtLeast(56.dp) }
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
         val cell = (maxWidth / labels.size).coerceAtLeast(minWidth)
         val offset by animateDpAsState(cell * chosen, tween(225), label = "libraryTab")
-        Box(Modifier.horizontalScroll(rememberScrollState())) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        val scroll = rememberScrollState()
+        val center = with(density) { (cell * (chosen + 0.5f) - maxWidth / 2).roundToPx() }
+        LaunchedEffect(center, scroll.maxValue) {
+            scroll.animateScrollTo(center.coerceIn(0, scroll.maxValue))
+        }
+        Box(Modifier.horizontalScroll(scroll)) {
+            Box(Modifier.matchParentSize().offset(x = offset).padding(vertical = 6.dp)) {
+                Spacer(Modifier.fillMaxHeight().width(cell).padding(horizontal = 3.dp)
+                    .background(colors.primaryContainer, CircleShape))
+            }
+            Row(Modifier.selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
                 labels.forEachIndexed { index, label ->
                     val selected = chosen == index
                     val tint by animateColorAsState(
-                        if (selected) colors.primary else colors.onSurfaceVariant,
+                        if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
                         tween(160), label = "libraryLabel",
                     )
                     Box(
@@ -75,46 +94,96 @@ internal fun LocalTabs(ui: AppUiState, vm: AppViewModel) {
                     }
                 }
             }
-            Box(Modifier.align(Alignment.BottomStart).offset(x = offset).width(cell),
-                contentAlignment = Alignment.Center) {
-                Box(Modifier.size(26.dp, 3.dp).background(colors.primary, CircleShape))
-            }
         }
     }
+}
+
+private data class ShelfItem(val key: LocalGroup, val cover: SongItem, val description: String)
+
+private fun buildShelf(view: LocalView, rows: List<SongItem>): List<ShelfItem> {
+    val result = linkedMapOf<LocalGroup, MutableList<SongItem>>()
+    val artists = hashMapOf<String, LocalGroup>()
+    rows.forEach { song -> song.groups(view).forEach { group ->
+        val key = if (view == LocalView.Artists) artists.getOrPut(group.title.lowercase()) { group } else group
+        result.getOrPut(key) { mutableListOf() }.add(song)
+    } }
+    return result.map { (key, tracks) ->
+        val description = if (view == LocalView.Artists) {
+            val count = tracks.mapTo(hashSetOf()) { it.groups(LocalView.Albums).first() }.size
+            "${tracks.size} 首 · $count 张专辑"
+        } else {
+            val owner = key.owner.ifBlank {
+                tracks.asSequence().flatMap { it.artistNames().asSequence() }.distinct().take(3).joinToString(" / ")
+            }
+            "$owner · ${tracks.size} 首"
+        }
+        ShelfItem(key, tracks.firstOrNull { it.hasArt } ?: tracks.first(), description)
+    }.sortedWith(compareBy({ it.key.title.lowercase() }, { it.key.owner }))
 }
 
 @Composable
 internal fun LocalGroups(lib: Library, rows: List<SongItem>, ui: AppUiState, vm: AppViewModel) {
     val view = ui.localView
-    val groups = remember(view, rows) {
-        val result = linkedMapOf<LocalGroup, MutableList<SongItem>>()
-        val artists = hashMapOf<String, LocalGroup>()
-        rows.forEach { song -> song.groups(view).forEach { group ->
-            val key = if (view == LocalView.Artists) artists.getOrPut(group.title.lowercase()) { group } else group
-            result.getOrPut(key) { mutableListOf() }.add(song)
-        } }
-        result.entries.sortedWith(compareBy({ it.key.title.lowercase() }, { it.key.owner }))
+    val artist = view == LocalView.Artists
+    val shelf by produceState<List<ShelfItem>?>(null, view, rows) {
+        value = withContext(Dispatchers.Default) { buildShelf(view, rows) }
     }
-    Text(view.label + " · " + groups.size, Modifier.padding(start = 20.dp, top = 10.dp, bottom = 6.dp),
-        style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    LazyColumn(Modifier.fillMaxWidth()) {
-        items(groups, key = { it.key.title.length.toString() + "/" + it.key.title + it.key.owner }) { (key, tracks) ->
-            val artist = view == LocalView.Artists
-            Row(Modifier.fillMaxWidth().clickable { vm.browseLocal(view, key) }
-                .padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                SongArtwork(lib, tracks.firstOrNull { it.hasArt } ?: tracks.first(), Modifier.size(56.dp),
-                    cornerRadius = if (artist) 28.dp else 12.dp)
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(key.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    val desc = if (artist) tracks.distinctBy { it.groups(LocalView.Albums).first() }.size.toString() + " 张专辑"
-                        else key.owner.ifEmpty { tracks.flatMap { it.artistNames() }.distinct().take(3).joinToString(" / ") }
-                    Text(desc + " · " + tracks.size + " 首", style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(19.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    val groups = shelf ?: return
+    val minSize = if (artist && LocalDensity.current.fontScale < 1.12f) 96.dp else 136.dp
+    Text(
+        if (artist) "${groups.size} 位歌手" else "${groups.size} 张专辑",
+        Modifier.padding(start = 20.dp, top = 14.dp, bottom = 6.dp),
+        style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        items(groups, key = { it.key.title.length.toString() + "/" + it.key.title + it.key.owner }) { item ->
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp))
+                    .clickable { vm.browseLocal(view, item.key) }.padding(2.dp),
+                horizontalAlignment = if (artist) Alignment.CenterHorizontally else Alignment.Start,
+            ) {
+                if (artist && !item.cover.hasArt) ArtistInitial(item.key.title)
+                else SongArtwork(lib, item.cover, Modifier.fillMaxWidth().aspectRatio(1f),
+                    cornerRadius = if (artist) 200.dp else 14.dp, large = !artist)
+                Spacer(Modifier.height(9.dp))
+                Text(item.key.title, style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(item.description, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+    }
+}
+
+private val artistTones = listOf(
+    0xFF425699 to 0xFF8A5486, 0xFF276763 to 0xFF3D557D, 0xFF913D57 to 0xFFB46846,
+    0xFF624190 to 0xFFA25177, 0xFF265583 to 0xFF377D94, 0xFF41586E to 0xFF46774D,
+)
+
+@Composable
+private fun ArtistInitial(name: String) {
+    val seed = name.hashCode() and Int.MAX_VALUE
+    val (a,b) = artistTones[seed % artistTones.size]
+    val initial = remember(name) {
+        val title = name.trim().ifEmpty { "♪" }
+        val end = java.text.BreakIterator.getCharacterInstance().apply { setText(title) }.next()
+        title.substring(0, end).uppercase()
+    }
+    Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(CircleShape)
+        .background(Brush.linearGradient(listOf(Color(a), Color(b))))
+        .clearAndSetSemantics { }
+        .drawBehind {
+            val center = Offset(size.width * (if (seed % 2 == 0) .13f else .87f), size.height * .89f)
+            repeat(6) { i ->
+                drawCircle(Color.White.copy(alpha = .105f), size.width * (.24f + i * .055f), center, style = Stroke(1.dp.toPx()))
+            }
+        }, contentAlignment = Alignment.Center) {
+        Text(initial, style = MaterialTheme.typography.headlineLarge, fontSize = 31.sp,
+            color = Color.White, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }

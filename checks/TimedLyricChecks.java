@@ -12,7 +12,46 @@ public class TimedLyricChecks {
         Lrc.Word w=r.words.get(n);
         eq(r.text.substring(w.from,w.to),text);eq(w.start,t);eq(w.end,until);
     }
+    static void sweepChecks(){
+        // A single song may mix timed, plain and placeholder lines. Generation is per line.
+        Lrc l=Lrc.parse("[0,1000](0,250,0)风(500,350,0)吹\n[00:01]月光\n"+
+                "[3000,2000](3000,0,0)夜(3000,0,0)色\n[00:05]尾声");
+        Lrc.Line real=l.rows.get(0),plain=l.rows.get(1),zero=l.rows.get(2),last=l.rows.get(3);
+        eq(real.highlightWords(7000,true),real.words);
+        eq(real.highlightWords(7000,false),real.words);
+        eq(plain.highlightWords(7000,false).isEmpty(),true);
+        eq(plain.estimated(7000).get(0).progress(1500),0.5f);
+        eq(plain.estimated(7000).get(1).progress(2500),0.5f);
+        eq(zero.words.size(),2);eq(zero.highlightWords(7000,false).isEmpty(),true);
+        eq(zero.estimated(7000).get(0).end,4000);eq(zero.estimated(7000).get(1).end,5000);
+        eq(zero.words.get(0).end,3000);eq(plain.words.isEmpty(),true);
+        eq(last.estimated(7000).get(1).end,7000);eq(last.estimated(0).get(1).end,9500);
+        eq(plain.estimated(2200).get(1).end,2200);
+
+        // Preserve genuine anchors while estimating only the missing prefix, middle and suffix.
+        l=Lrc.parse("<tt><p begin=\"1s\" end=\"6s\">一<span begin=\"2s\" end=\"3s\">二</span>"+
+                "三<span begin=\"4s\" end=\"5s\">四</span>五</p></tt>");
+        Lrc.Line partial=l.rows.get(0);
+        List<Lrc.Word> filled=partial.estimated(9000);
+        eq(filled.size(),5);eq(filled.get(1),partial.words.get(0));eq(filled.get(3),partial.words.get(1));
+        for(int i=0;i<5;i++){
+            Lrc.Word w=filled.get(i);
+            eq(w.from,i);eq(w.to,i+1);eq(w.start,1000+i*1000);eq(w.end,2000+i*1000);
+        }
+        eq(partial.highlightWords(9000,false),partial.words);
+        eq(partial.words.size(),2);
+        // A placeholder timestamp can go backwards without invalidating the neighbouring anchors.
+        partial=Lrc.parse("[5000,2000](5000,300,0)风(0,0,0)吹(6000,700,0)过").rows.get(0);
+        filled=partial.estimated(9000);
+        eq(filled.size(),3);eq(filled.get(0).end,5300);eq(filled.get(1).start,5300);
+        eq(filled.get(1).end,6000);eq(filled.get(2).end,6700);
+        l=Lrc.parse("[offset:200]\n[00:01]<00:01>山河\n[00:03]\n[00:15]归来\n[00:18]");
+        eq(l.rows.size(),2);eq(l.wordTimed,false);eq(l.rows.get(0).end,2800);
+        eq(l.rows.get(0).estimated(30000).get(1).start,1800);
+        eq(l.rows.get(1).estimated(30000).get(1).end,17800);
+    }
     public static void main(String[] args)throws Exception{
+        sweepChecks();
         Lrc l=Lrc.parse("[offset:100]\n[00:01.00]<00:01.00>风<00:01.40><00:01.70>吹<00:02.00>\n[00:01.00]译文\n[00:01.00]feng chui\n[00:02.10]下句");
         eq(Lrc.parse("[00:00]Moon\n[00:00]//").rows.get(0).translation,"");
         eq(Lrc.parse("[00:00]Moon").pair("[00:00]//","").rows.get(0).translation,"");

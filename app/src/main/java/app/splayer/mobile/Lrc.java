@@ -40,30 +40,52 @@ public final class Lrc {
             this.start=start;this.end=end;this.text=text;this.translation=translation;
             this.romanization=romanization;this.words=Collections.unmodifiableList(words);
         }
-        /** Uniform grapheme segmentation is opt-in. Never overwrite authentic word timing. */
-        public List<Word> estimated(int duration){
-            if(!words.isEmpty())return words;
-            int until=end>start?end:(duration>start?duration:start+4500);
+        public List<Word> estimated(int duration){return highlightWords(duration,true);}
+        /** Resolve the active line for display only. Export and source selection keep the original words. */
+        public List<Word> highlightWords(int duration,boolean generate){
+            int until=end>start?end:Integer.MAX_VALUE;
             if(duration>start)until=Math.min(until,duration);
-            if(until<=start||text.isEmpty())return Collections.emptyList();
-            BreakIterator it=BreakIterator.getCharacterInstance(Locale.ROOT);
-            it.setText(text);
-            ArrayList<Integer> cuts=new ArrayList<>();cuts.add(0);
-            for(int x=it.next();x!=BreakIterator.DONE;x=it.next()){
-                if(x<text.length()){
-                    int c=text.codePointAt(x),p=text.codePointBefore(x);
-                    if(c==0x200d||p==0x200d||c==0xfe0f||c>=0x1f3fb&&c<=0x1f3ff)continue;
-                }
-                cuts.add(x);
-            }
+            int pos=0,time=start;
             ArrayList<Word> result=new ArrayList<>();
-            int n=cuts.size()-1;
-            for(int i=0;i<n;i++){
-                int a=start+(int)Math.round((until-start)*(double)i/n);
-                int b=start+(int)Math.round((until-start)*(double)(i+1)/n);
-                result.add(new Word(cuts.get(i),cuts.get(i+1),a,b));
+            for(Word w:words){
+                // Some providers attach a zero-length tag to every character of a line.
+                if(w.end<=w.start||w.start>=until||w.from<pos)continue;
+                if(generate&&pos<w.from)fill(result,pos,w.from,time,w.start);
+                result.add(w);
+                pos=w.to;
+                time=Math.max(time,w.end);
+            }
+            if(generate&&pos<text.length()){
+                if(until==Integer.MAX_VALUE)until=time+4500;
+                fill(result,pos,text.length(),time,until);
             }
             return result;
+        }
+        private void fill(List<Word> result,int from,int to,int begin,int until){
+            String part=text.substring(from,to);
+            if(part.trim().isEmpty())return;
+            // Adjacent real cues leave no time for an untimed punctuation mark.
+            if(until<=begin){
+                result.add(new Word(from,to,begin,begin));
+                return;
+            }
+            // As in the desktop player, divide the available time by grapheme, not UTF-16 unit.
+            BreakIterator it=BreakIterator.getCharacterInstance(Locale.ROOT);
+            it.setText(part);
+            ArrayList<Integer> cuts=new ArrayList<>();cuts.add(from);
+            for(int x=it.next();x!=BreakIterator.DONE;x=it.next()){
+                if(x<part.length()){
+                    int c=part.codePointAt(x),p=part.codePointBefore(x);
+                    if(c==0x200d||p==0x200d||c==0xfe0f||c>=0x1f3fb&&c<=0x1f3ff)continue;
+                }
+                cuts.add(from+x);
+            }
+            int n=cuts.size()-1;
+            for(int i=0;i<n;i++){
+                int a=begin+(int)Math.round((until-begin)*(double)i/n);
+                int b=begin+(int)Math.round((until-begin)*(double)(i+1)/n);
+                result.add(new Word(cuts.get(i),cuts.get(i+1),a,b));
+            }
         }
     }
     static final class Draft {
@@ -84,18 +106,21 @@ public final class Lrc {
             text=text.trim();
             if(text.length()>4096)text="";
             if(leading==0&&words.isEmpty())return;
-            int last=-1;
+            int last=-1,kept=0;
             for(int i=0;i<words.size();i++){
                 Word w=words.get(i);
-                if(w.start<last){words.clear();return;}
-                last=w.start;
-                words.set(i,new Word(Math.max(0,w.from-leading),Math.min(text.length(),w.to-leading),w.start,w.end));
+                int from=Math.max(0,w.from-leading),to=Math.min(text.length(),w.to-leading);
+                // A stray backwards timestamp should not discard the other anchors in this line.
+                if(from>=to||w.start<last)continue;
+                if(w.end!=w.start)last=w.start;
+                words.set(kept++,new Word(from,to,w.start,w.end));
             }
-            words.removeIf(w->w.from>=w.to);
+            words.subList(kept,words.size()).clear();
         }
     }
     static final class Builder {
         final TreeMap<Integer,Draft> drafts=new TreeMap<>();
+        final TreeSet<Integer> breaks=new TreeSet<>();
         String format="LRC";
         int volume;
         void add(Draft d){
@@ -124,6 +149,9 @@ public final class Lrc {
                 int start=Math.max(0,d.start-offset);
                 int next=i+1<all.size()?all.get(i+1).start:-1;
                 int end=d.end>d.start?d.end:next;
+                // An empty LRC cue ends the preceding line before a long instrumental break.
+                Integer pause=breaks.higher(d.start);
+                if(d.end<=d.start&&d.words.isEmpty()&&pause!=null&&(end<0||pause<end))end=pause;
                 if(next>d.start&&end>next)end=next;
                 List<Word> words=new ArrayList<>(d.words.size());
                 for(int j=0;j<d.words.size();j++){
@@ -193,7 +221,8 @@ public final class Lrc {
         }
         if(pos<text.length()){
             int from=body.length();body.append(text,pos,text.length());
-            if(pos>0)d.words.add(new Word(from,body.length(),prev,until));
+            // A lone duplicate of the line timestamp supplies no word boundaries.
+            if(pos>0&&!(tags==INLINE&&from==0&&prev==start))d.words.add(new Word(from,body.length(),prev,until));
         }else if(tags==INLINE&&prev>start)d.end=prev;
         d.text=body.toString();
         return d;
@@ -288,6 +317,10 @@ public final class Lrc {
             }
             if(starts.isEmpty())continue;
             String body=line.substring(last);
+            if(body.isEmpty()){
+                for(int t:starts)if(b.breaks.size()<MAX_LINES)b.breaks.add(t);
+                continue;
+            }
             boolean inline=INLINE.matcher(body).find();
             if(inline)b.format="增强 LRC";
             for(int t:starts)b.add(inline?prefix(body,INLINE,t,-1,t-starts.get(0)):new Draft(t,-1,body));

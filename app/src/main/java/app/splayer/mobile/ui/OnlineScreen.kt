@@ -5,8 +5,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -15,7 +13,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -24,10 +21,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalTextToolbar
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.runtime.remember
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -50,9 +52,25 @@ fun OnlineScreen(
     val hostView = androidx.compose.ui.platform.LocalView.current
     val active = vm.selectedChoice()
     val kb = LocalSoftwareKeyboardController.current
+    val focus = LocalFocusManager.current
+    val toolbar = LocalTextToolbar.current
+    val searchFocus = remember { FocusRequester() }
+    fun finishEditing() {
+        focus.clearFocus(force = true)
+        toolbar.hide()
+        kb?.hide()
+    }
+    fun submit() {
+        if (ui.onlineQuery.isBlank()) searchFocus.requestFocus()
+        else {
+            finishEditing()
+            vm.searchOnline(ui.onlineQuery, 1)
+        }
+    }
     val colors = MaterialTheme.colorScheme
     val listState = rememberLazyListState()
-    val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 450
+    val compact = LocalConfiguration.current.screenHeightDp < 450
+    val narrow = LocalConfiguration.current.screenWidthDp < 350 || LocalDensity.current.fontScale > 1.15f
     val results = ui.onlineResults.isNotEmpty()
     val showBack = results || ui.submittedQuery.isNotEmpty()
     val selecting = results && ui.selectMode
@@ -98,36 +116,56 @@ fun OnlineScreen(
             )
         } else {
             val search: @Composable (Modifier) -> Unit = { fieldModifier ->
-                // Persistent MD3 Search Bar (never loses focus on state updates)
                 OutlinedTextField(
                     value = ui.onlineQuery,
-                    onValueChange = { vm.setOnlineQuery(it) },
-                    placeholder = { Text("搜索歌曲或歌手", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    onValueChange = vm::setOnlineQuery,
+                    placeholder = { Text(if (compact || narrow) "搜索音乐" else "歌曲、歌手或专辑", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
-                    shape = RoundedCornerShape(50),
+                    shape = CircleShape,
                     leadingIcon = {
-                        Icon(painterResource(R.drawable.ic_search), null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.clip(CircleShape).clickable {
+                                finishEditing()
+                                vm.openSheet(ActiveSheet.Channel)
+                            }.heightIn(min = 48.dp).padding(start = 17.dp, end = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(active.name, Modifier.widthIn(max = if (compact) 68.dp else 82.dp),
+                                    style = MaterialTheme.typography.labelLarge, color = colors.onSurface,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Icon(painterResource(R.drawable.ic_chevron_down), "切换音源", Modifier.size(15.dp),
+                                    tint = colors.onSurfaceVariant)
+                            }
+                            VerticalDivider(Modifier.height(17.dp), color = colors.outlineVariant)
+                            Spacer(Modifier.width(7.dp))
+                        }
                     },
                     trailingIcon = {
-                        TextButton(onClick = {
-                            if (ui.onlineBusy) vm.cancelSearch()
-                            else { kb?.hide(); vm.searchOnline(ui.onlineQuery, 1) }
-                        }) {
-                            Text(if (ui.onlineBusy) "取消" else "搜索", fontWeight = FontWeight.SemiBold)
+                        if (ui.onlineBusy) TextButton(onClick = { finishEditing(); vm.cancelSearch() }) {
+                            Text("取消")
+                        } else Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (ui.onlineQuery.isNotEmpty() && !narrow) {
+                                IconButton(onClick = {
+                                    vm.returnToDiscovery()
+                                    searchFocus.requestFocus()
+                                }) {
+                                    Icon(painterResource(R.drawable.ic_x), "清空搜索", Modifier.size(17.dp), tint = colors.onSurfaceVariant)
+                                }
+                            }
+                            IconButton(onClick = ::submit) {
+                                Icon(painterResource(R.drawable.ic_search), "搜索", Modifier.size(21.dp), tint = colors.onSurface)
+                            }
                         }
                     },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = {
-                        kb?.hide()
-                        vm.searchOnline(ui.onlineQuery, 1)
-                    }),
+                    keyboardActions = KeyboardActions(onSearch = { submit() }),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        focusedBorderColor = colors.primary,
                         unfocusedBorderColor = Color.Transparent,
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        focusedContainerColor = colors.surfaceContainer,
+                        unfocusedContainerColor = colors.surfaceContainer,
                     ),
-                    modifier = fieldModifier,
+                    modifier = fieldModifier.focusRequester(searchFocus),
                 )
             }
             Row(
@@ -139,7 +177,7 @@ fun OnlineScreen(
             ) {
                 if (showBack) {
                     IconButton(onClick = {
-                        kb?.hide()
+                        finishEditing()
                         vm.returnToDiscovery()
                     }) {
                         Icon(painterResource(R.drawable.ic_arrow_left), "返回发现", tint = colors.onSurfaceVariant)
@@ -152,6 +190,16 @@ fun OnlineScreen(
                     color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+                Row(
+                    Modifier.widthIn(min = 48.dp).clip(CircleShape).clickable { vm.openSheet(ActiveSheet.Quality) }
+                        .heightIn(min = 48.dp).padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+                ) {
+                    Icon(painterResource(R.drawable.ic_audio_lines), "播放音质", Modifier.size(17.dp), tint = colors.onSurfaceVariant)
+                    if (!compact && !(narrow && showBack)) Text(CoreBridge.qualityName(ui.quality),
+                        Modifier.widthIn(max = 80.dp), style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, color = colors.onSurfaceVariant)
+                }
                 IconButton(onClick = { vm.openSheet(ActiveSheet.Plugins) }, modifier = Modifier.size(48.dp)) {
                     Icon(painterResource(R.drawable.ic_puzzle), "音源管理", tint = colors.onSurfaceVariant, modifier = Modifier.size(21.dp))
                 }
@@ -172,18 +220,6 @@ fun OnlineScreen(
         ) {
             if (!selecting) {
                 item(key = "online:options") {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        SearchOption(active.name, R.drawable.ic_globe, Modifier.weight(1f, fill = false)) {
-                            vm.openSheet(ActiveSheet.Channel)
-                        }
-                        SearchOption(CoreBridge.qualityName(ui.quality), R.drawable.ic_audio_lines) {
-                            vm.openSheet(ActiveSheet.Quality)
-                        }
-                    }
                     androidx.compose.animation.AnimatedVisibility(
                         visible = showKinds,
                         enter = fadeIn(tween(160)) + expandVertically(tween(180)),
@@ -194,7 +230,7 @@ fun OnlineScreen(
                                 .padding(horizontal = 12.dp),
                         ) {
                             for ((kind, label) in listOf("album" to "搜专辑", "artist" to "搜歌手", "playlist" to "搜歌单")) {
-                                TextButton(onClick = { kb?.hide(); vm.searchEntities(kind) }) { Text(label) }
+                                TextButton(onClick = { finishEditing(); vm.searchEntities(kind) }) { Text(label) }
                             }
                         }
                     }
@@ -204,9 +240,9 @@ fun OnlineScreen(
                     }
                 }
             }
-            if (!results && !ui.onlineBusy) {
+            if (!showBack && !ui.onlineBusy) {
                 item(key = "online:discover") {
-                    OnlineDiscovery(CoreBridge.hasNeteaseSession(lib), vm, onRequestNotify)
+                    OnlineDiscovery(lib, ui, playback, vm, onRequestNotify)
                 }
             }
             if (results && !selecting) {
@@ -248,7 +284,7 @@ fun OnlineScreen(
                             vm.toggleSelection(song.id)
                             return@SongRow
                         }
-                        kb?.hide()
+                        finishEditing()
                         onRequestNotify()
                         if (playback.current?.id == song.id && playback.fmLabel.isEmpty() && playback.failure.isEmpty()) {
                             PlaybackHub.play(lib)
@@ -277,180 +313,6 @@ fun OnlineScreen(
                             Text(if (ui.onlineBusy) "正在加载…" else "加载更多")
                         }
                     }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SearchOption(label: String, icon: Int, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Row(
-        modifier.clip(CircleShape).clickable(onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val colors = MaterialTheme.colorScheme
-        Icon(painterResource(icon), null, Modifier.size(17.dp), tint = colors.primary)
-        Text(label, style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant,
-            modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(15.dp), tint = colors.onSurfaceVariant)
-    }
-}
-
-@Composable
-private fun OnlineDiscovery(loggedIn: Boolean, vm: AppViewModel, onRequestNotify: () -> Unit) {
-    val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 450
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (compact) 2.dp else 6.dp),
-        verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 16.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            DiscoveryTile(
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                title = "私人 FM",
-                note = if (loggedIn) "为你播放" else "访客试听",
-                icon = R.drawable.ic_play_fill,
-                fm = true,
-            ) { onRequestNotify(); vm.loadNeteaseFm() }
-            DiscoveryTile(
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                title = if (loggedIn) "每日推荐" else "排行榜",
-                note = if (loggedIn) "每日精选" else "热歌与新歌",
-                icon = if (loggedIn) R.drawable.ic_sun else R.drawable.ic_chart_no_axes_column,
-                fm = false,
-            ) {
-                if (loggedIn) vm.loadNeteaseDaily() else vm.openWyCharts()
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            val shortcuts = if (loggedIn) listOf(
-                Triple(R.drawable.ic_heart_fill, "心动模式") { onRequestNotify(); vm.loadNeteaseIntelligence() },
-                Triple(R.drawable.ic_cloud, "云歌单") { vm.loadNeteasePlaylists() },
-                Triple(R.drawable.ic_chart_no_axes_column, "排行榜") { vm.openWyCharts() },
-                Triple(R.drawable.ic_server, "自建库") { vm.openSheet(ActiveSheet.Servers) },
-            ) else listOf(
-                Triple(R.drawable.ic_user_round, "网易云") { vm.openSheet(ActiveSheet.NeteaseAccount) },
-                Triple(R.drawable.ic_list_music, "打开歌单") {
-                    vm.openDialog(ActiveDialog.TextPrompt("网易云公开歌单", "粘贴完整链接或输入歌单编号", "", "读取", isUrl = true) {
-                        vm.openNeteasePlaylist(it)
-                    })
-                },
-                Triple(R.drawable.ic_link, "音频链接") {
-                    vm.openDialog(ActiveDialog.TextPrompt("打开音频或播放列表", "https://", "", "继续", isUrl = true) {
-                        if (!it.startsWith("https://")) vm.showMessage("请填写以 https:// 开头的地址")
-                        else vm.openDirectUrl(it)
-                    })
-                },
-                Triple(R.drawable.ic_server, "自建库") { vm.openSheet(ActiveSheet.Servers) },
-            )
-            shortcuts.forEach { (iconRes, label, action) ->
-                if (compact) {
-                    Row(
-                        Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable(onClick = action).heightIn(min = 48.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(painterResource(iconRes), null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.primary)
-                        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
-                    }
-                } else Column(
-                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
-                        .clickable(onClick = action).padding(vertical = 10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(7.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .clip(RoundedCornerShape(15.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainer),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(painterResource(iconRes), null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(21.dp))
-                    }
-                    Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                }
-            }
-        }
-
-        if (loggedIn) Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerLow),
-        ) {
-            SheetActionRow(R.drawable.ic_user_round, "网易云账号", "同步与偏好") { vm.openSheet(ActiveSheet.NeteaseAccount) }
-            SheetActionRow(R.drawable.ic_link, "打开歌单或音频链接") { vm.openSheet(ActiveSheet.OpenLink) }
-        }
-    }
-}
-
-@Composable
-private fun DiscoveryTile(
-    modifier: Modifier,
-    title: String,
-    note: String,
-    icon: Int,
-    fm: Boolean,
-    onClick: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val surface = if (fm) colors.primaryContainer else colors.tertiaryContainer
-    val accent = if (fm) colors.primary else colors.tertiary
-    val ink = if (fm) colors.onPrimaryContainer else colors.onTertiaryContainer
-    Surface(
-        onClick = onClick,
-        modifier = modifier,
-        shape = RoundedCornerShape(24.dp),
-        color = surface,
-        contentColor = ink,
-    ) {
-        Box {
-            // Offset grooves on the FM tile and a small sun on its companion.
-            Canvas(Modifier.matchParentSize()) {
-                val radius = size.minDimension * .45f
-                val center = Offset(size.width * .9f, size.height * .12f)
-                if (fm) {
-                    repeat(5) { n ->
-                        drawCircle(accent.copy(alpha = .12f), radius * (.4f + n * .2f), center,
-                            style = Stroke(2.dp.toPx()))
-                    }
-                } else {
-                    drawCircle(accent.copy(alpha = .08f), radius, center)
-                    drawCircle(accent.copy(alpha = .12f), radius * .66f, center)
-                }
-            }
-            val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 450
-            val badge: @Composable () -> Unit = {
-                Box(
-                    modifier = Modifier.size(35.dp).background(accent, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(painterResource(icon), null, Modifier.size(19.dp),
-                        tint = if (fm) colors.onPrimary else colors.onTertiary)
-                }
-            }
-            if (compact) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    badge()
-                    Text(title, style = MaterialTheme.typography.titleMedium)
-                }
-            } else {
-                Column(Modifier.padding(16.dp)) {
-                    badge()
-                    Spacer(Modifier.height(17.dp))
-                    Text(title, style = MaterialTheme.typography.titleLarge)
-                    Spacer(Modifier.height(3.dp))
-                    Text(note, style = MaterialTheme.typography.bodyMedium, color = ink.copy(alpha = .8f))
                 }
             }
         }

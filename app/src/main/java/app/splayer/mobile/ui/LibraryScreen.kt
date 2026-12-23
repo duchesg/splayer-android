@@ -9,7 +9,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,12 +18,17 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -41,6 +46,9 @@ import app.splayer.mobile.R
 import app.splayer.mobile.SongItem
 import app.splayer.mobile.player.PlaybackHub
 import app.splayer.mobile.player.PlaybackSnapshot
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 
 @Composable
 private fun LibraryIcon(icon: Int, label: String, onClick: () -> Unit) {
@@ -75,7 +83,9 @@ private fun LibraryHeader(ui: AppUiState, vm: AppViewModel, count: Int, inlineTa
         ) {
             if (searching) {
                 val focus = remember { FocusRequester() }
-                LaunchedEffect(focus) { focus.requestFocus() }
+                LaunchedEffect(focus) {
+                    if (!ui.settingsOpen && !ui.expanded && ui.sheet == ActiveSheet.None && ui.dialog == ActiveDialog.None) focus.requestFocus()
+                }
                 LibraryIcon(R.drawable.ic_arrow_left, "返回") { kb?.hide(); vm.setLocalSearching(false) }
                 OutlinedTextField(
                     value = ui.localQuery, onValueChange = vm::setLocalQuery,
@@ -111,8 +121,9 @@ private fun LibraryHeader(ui: AppUiState, vm: AppViewModel, count: Int, inlineTa
                 } else {
                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                         Text(title, modifier = Modifier.weight(1f, fill = false),
-                            style = MaterialTheme.typography.headlineMedium, color = colors.onSurface)
-                        if (count > 0 && ui.localView == LocalView.Songs && LocalDensity.current.fontScale <= 1.2f) {
+                            style = MaterialTheme.typography.headlineMedium, color = colors.onSurface,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (count > 0 && ui.localView == LocalView.Songs && LocalDensity.current.fontScale <= 1.2f && ui.tab != 3) {
                             Text("$count 首", Modifier.padding(start = 9.dp),
                                 color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
                         }
@@ -133,7 +144,7 @@ private fun LibraryHeader(ui: AppUiState, vm: AppViewModel, count: Int, inlineTa
 @Composable
 private fun LibraryActions(
     lib: Library, ui: AppUiState, vm: AppViewModel, rows: List<SongItem>,
-    shuffle: Boolean, onRequestNotify: () -> Unit, onPickFolder: () -> Unit,
+    shuffle: Boolean, onRequestNotify: () -> Unit, onPickFolder: () -> Unit, singleSleeve: Boolean,
 ) {
     val colors = MaterialTheme.colorScheme
     val local = ui.tab == 0 && ui.activePlaylist.isEmpty() && ui.localGroup == null
@@ -144,10 +155,14 @@ private fun LibraryActions(
         val iconOnly = maxWidth < 285.dp || (maxWidth < 360.dp && LocalDensity.current.fontScale > 1.55f)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                if (ui.tab == 2 || ui.localSearching) {
+                if (singleSleeve) {
+                    Text("本地歌曲", style = MaterialTheme.typography.titleLarge, color = colors.onSurface,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                } else if (ui.tab == 2 || ui.localSearching) {
                     Text(
                         when {
                             ui.localSearching -> "找到 ${rows.size} 首"
+                            ui.leadSeconds > 0 -> "提前 ${ui.leadSeconds} 秒播放"
                             compact -> "点歌曲跳至书签"
                             else -> "点歌曲从书签处播放"
                         },
@@ -231,7 +246,7 @@ fun LibraryScreen(
             }
         }
 
-        if (tabs && !short) LocalTabs(ui, vm)
+        if (tabs && !short && group == null) LocalTabs(ui, vm)
         if (rows.isEmpty()) {
             LibraryEmptyState(ui, onPickFolder, onPickFiles) { vm.goTab(0) }
         } else {
@@ -284,25 +299,73 @@ fun LibraryScreen(
                         }
                     } else null,
                 )
-            } else if (!short) {
-                LibraryActions(lib, ui, vm, rows, playback.shuffle, onRequestNotify, onPickFolder)
             }
 
+            // Keep all artwork and controls in the scrollable region, so the list gets
+            // the entire remaining screen on compact devices and with enlarged type.
+            val home = local && group == null && !ui.localSearching && !ui.selectMode && !short
+            val singleSleeve = home && rows.size == 1
+            fun play(song: SongItem, queue: List<SongItem>, loadCollection: Boolean = group != null) {
+                kb?.hide()
+                onRequestNotify()
+                val current = playback.current?.id == song.id
+                val insert = playback.current != null && CoreBridge.getString(lib, "play.listClickMode", "replace") == "single"
+                if (current && (insert || !loadCollection || playback.order.map { it.id } == queue.map { it.id })) {
+                    PlaybackHub.play(lib)
+                } else if (insert) {
+                    PlaybackHub.playInPlace(lib, song, 0)
+                } else {
+                    PlaybackHub.open(lib, song, queue, if (current) playback.positionMs else 0)
+                }
+                vm.setExpanded(true)
+            }
             val listState = key(ui.tab, ui.localView, group, ui.activePlaylist) { rememberLazyListState() }
-            LaunchedEffect(ui.localQuery) {
-                if (ui.localSearching) listState.scrollToItem(0)
+            LaunchedEffect(ui.localQuery, ui.sortMode, ui.localSearching) {
+                if (ui.localSearching || !ui.selectMode) listState.scrollToItem(0)
             }
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp),
             ) {
-                if (short && !ui.selectMode) {
-                    item {
-                        LibraryActions(lib, ui, vm, rows, playback.shuffle, onRequestNotify, onPickFolder)
+                if (home && !singleSleeve) {
+                    item(key = "local:album") {
+                        AlbumHighlight(lib, rows, ui.dataVersion, playback, vm)
                     }
                 }
-                items(rows, key = { it.id }) { song ->
+                if (!ui.selectMode) {
+                    item(key = "local:actions") {
+                        LibraryActions(lib, ui, vm, rows, playback.shuffle, onRequestNotify, onPickFolder, singleSleeve)
+                    }
+                }
+                if (singleSleeve) {
+                    val only = rows.first()
+                    item(key = only.id) {
+                        LibrarySleeve(
+                            lib, only, album = null,
+                            preloaded = playback.cover.takeIf { playback.current?.id == only.id },
+                            active = playback.current?.id == only.id && playback.isPlaying,
+                            onOpen = { play(only, rows) },
+                            onSelect = {
+                                app.splayer.mobile.Haptics.select(hostView)
+                                vm.enterSelection(only)
+                            },
+                            onMore = { vm.openSheet(ActiveSheet.SongOptions(only)) },
+                        )
+                    }
+                    item(key = "local:listening") {
+                        ListeningPicks(lib, ui.songs, ui.dataVersion, only.id, vm) { song, queue ->
+                            play(song, queue, loadCollection = true)
+                        }
+                    }
+                    return@LazyColumn
+                }
+                itemsIndexed(rows, key = { _, song -> song.id }) { index, song ->
+                    if (ui.tab == 3 && !ui.selectMode) {
+                        val day = remember(rows, ui.dataVersion, index) { historyDayLabel(lib, rows, index) }
+                        if (day != null) Text(day, Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp),
+                            style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    }
                     discStarts[song.id]?.let { number ->
                         Text("第 " + number + " 碟", Modifier.padding(horizontal = 22.dp, vertical = 8.dp),
                             style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
@@ -324,9 +387,9 @@ fun LibraryScreen(
                                 vm.toggleSelection(song.id)
                                 return@SongRow
                             }
-                            kb?.hide()
-                            onRequestNotify()
                             if (isBookmarkTab) {
+                                kb?.hide()
+                                onRequestNotify()
                                 val mark = CoreBridge.markOf(lib, song.id)
                                 if (mark >= 0) {
                                     val to = CoreBridge.cuePosition(mark, CoreBridge.leadSeconds(lib))
@@ -340,14 +403,7 @@ fun LibraryScreen(
                                     vm.setExpanded(true)
                                 }
                             } else {
-                                if (playback.current?.id == song.id && (group == null || playback.queue.map { it.id } == rows.map { it.id })) {
-                                    PlaybackHub.play(lib)
-                                } else if (CoreBridge.getString(lib, "play.listClickMode", "replace") == "single" && playback.current != null) {
-                                    PlaybackHub.playInPlace(lib, song, 0)
-                                } else {
-                                    PlaybackHub.open(lib, song, rows, 0)
-                                }
-                                vm.setExpanded(true)
+                                play(song, rows)
                             }
                         },
                         onLongClick = {
@@ -366,6 +422,38 @@ fun LibraryScreen(
     }
 }
 
+private fun historyDayLabel(lib: Library, rows: List<SongItem>, index: Int): String? {
+    val zone = ZoneId.systemDefault()
+    fun date(i: Int) = Instant.ofEpochMilli(CoreBridge.lastPlayed(lib, rows[i].id)).atZone(zone).toLocalDate()
+    val day = date(index)
+    if (index > 0 && date(index - 1) == day) return null
+    val today = LocalDate.now(zone)
+    return when (day) {
+        today -> "今天"
+        today.minusDays(1) -> "昨天"
+        else -> (if (day.year != today.year) "${day.year} 年 " else "") + "${day.monthValue} 月 ${day.dayOfMonth} 日"
+    }
+}
+
+@Composable
+private fun AlbumHighlight(lib: Library, rows: List<SongItem>, revision: Int, playback: PlaybackSnapshot, vm: AppViewModel) {
+    val song by produceState(rows.first(), rows, revision) {
+        value = withContext(Dispatchers.Default) {
+            val albums = rows.asSequence().filter { it.album.isNotBlank() && it.album != "未知专辑" }
+            albums.maxByOrNull { CoreBridge.lastPlayed(lib, it.id) }
+                ?: rows.firstOrNull { it.hasArt } ?: rows.first()
+        }
+    }
+    val album = remember(song) { song.groups(LocalView.Albums).first() }
+    LibrarySleeve(
+        lib, song, album,
+        preloaded = playback.cover.takeIf { playback.current?.id == song.id },
+        active = false,
+        onOpen = { vm.browseLocal(LocalView.Albums, album) },
+        onSelect = null, onMore = null,
+    )
+}
+
 @Composable
 private fun LibraryEmptyState(
     ui: AppUiState,
@@ -382,21 +470,23 @@ private fun LibraryEmptyState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Box(
-            modifier = Modifier
-                .size(84.dp)
-                .clip(RoundedCornerShape(28.dp))
-                .background(MaterialTheme.colorScheme.primaryContainer),
-            contentAlignment = Alignment.Center,
-        ) {
+        Box(Modifier.size(134.dp, 104.dp)) {
             val icon = when {
                 ui.localSearching -> R.drawable.ic_search
                 ui.tab == 1 -> R.drawable.ic_heart
                 ui.tab == 2 -> R.drawable.ic_bookmark
                 ui.tab == 3 -> R.drawable.ic_history
-                else -> R.drawable.ic_library
+                else -> R.drawable.ic_music_2
             }
-            Icon(painterResource(icon), null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(34.dp))
+            Vinyl(Modifier.align(Alignment.CenterEnd).size(88.dp), MaterialTheme.colorScheme.primary)
+            Box(
+                Modifier.align(Alignment.CenterStart).size(92.dp).rotate(-8f)
+                    .shadow(8.dp, RoundedCornerShape(15.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(painterResource(icon), null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(36.dp))
+            }
         }
         Spacer(Modifier.height(22.dp))
         val title = when {

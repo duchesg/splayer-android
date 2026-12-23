@@ -11,7 +11,12 @@ final class Artwork extends Drawable {
         {0xff294867,0xff80d6c8,0xffffe5b0,0xff112d39},
         {0xff31254d,0xffae8fd3,0xfffcdfc2,0xff302041},
         {0xffe8875f,0xffebbe85,0xfffff2cc,0xff293944},
-        {0xff162b57,0xfff08178,0xfffee6a5,0xff122148}
+        {0xff162b57,0xfff08178,0xfffee6a5,0xff122148},
+        {0xff334356,0xffcde3bb,0xfffff5dc,0xff153332},
+        {0xff4a3157,0xfffb96b1,0xffffdfca,0xff341c37},
+        {0xff142850,0xff93b9eb,0xfffdf2db,0xff101a38},
+        {0xff7b5478,0xfff6b79c,0xffffefd3,0xff512943},
+        {0xff183d50,0xffa4e2c1,0xffffeac3,0xff183849}
     };
     final int seed;
     final int[] pal;
@@ -19,7 +24,8 @@ final class Artwork extends Drawable {
     final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
     Artwork(String text){this(text,false);}
     Artwork(String text,boolean welcome){
-        seed=text.hashCode()&0x7fffffff;
+        int h = text.hashCode();
+        seed=(h ^ (h >>> 16)) & 0x7fffffff;
         pal=colors[welcome?1:seed%colors.length];hero=welcome;
     }
     static int blend(int a,int b,float t){

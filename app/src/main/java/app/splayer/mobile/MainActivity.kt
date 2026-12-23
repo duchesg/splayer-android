@@ -36,8 +36,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
@@ -56,21 +54,32 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import app.splayer.mobile.player.PlaybackHub
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalTextToolbar
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import app.splayer.mobile.ui.ActiveDialog
 import app.splayer.mobile.ui.ActiveSheet
 import app.splayer.mobile.ui.AppViewModel
 import app.splayer.mobile.ui.DialogHost
 import app.splayer.mobile.ui.FullPlayerOverlay
 import app.splayer.mobile.ui.LibraryScreen
 import app.splayer.mobile.ui.MiniPlayerBar
+import app.splayer.mobile.ui.MusicNavigation
+import app.splayer.mobile.ui.SettingsScreen
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import app.splayer.mobile.ui.OnlineScreen
 import app.splayer.mobile.ui.SheetHost
 import app.splayer.mobile.ui.theme.SPlayerTheme
 
-private data class NavTab(val index: Int, val label: String, val iconRes: Int)
+internal data class NavTab(val index: Int, val label: String, val iconRes: Int)
 
 private val NAV_TABS = listOf(
     NavTab(0, "音乐库", R.drawable.ic_library),
-    NavTab(4, "在线", R.drawable.ic_globe),
+    NavTab(4, "发现", R.drawable.ic_globe),
     NavTab(1, "喜欢", R.drawable.ic_heart),
     NavTab(2, "书签", R.drawable.ic_bookmark),
 )
@@ -100,6 +109,20 @@ class MainActivity : ComponentActivity() {
             val ui by vm.ui.collectAsState()
             val playback by PlaybackHub.state.collectAsState()
             val snackbarHost = remember { SnackbarHostState() }
+
+            // The library stays composed under the player. Release the Android text
+            // selection action mode as well as the IME when another surface takes over.
+            val focus = LocalFocusManager.current
+            val toolbar = LocalTextToolbar.current
+            val keyboardController = LocalSoftwareKeyboardController.current
+            val covered = ui.settingsOpen || ui.expanded || ui.sheet != ActiveSheet.None || ui.dialog != ActiveDialog.None
+            LaunchedEffect(covered, ui.sheet != ActiveSheet.None, ui.dialog != ActiveDialog.None) {
+                if (covered) {
+                    focus.clearFocus(force = true)
+                    toolbar.hide()
+                    keyboardController?.hide()
+                }
+            }
 
             LaunchedEffect(ui.snackbar) {
                 ui.snackbar?.let {
@@ -179,8 +202,10 @@ class MainActivity : ComponentActivity() {
                     .onFailure { vm.showMessage("未找到系统文件选择器") }
             }
 
-            BackHandler(enabled = ui.selectMode || ui.localView != app.splayer.mobile.ui.LocalView.Songs || ui.expanded || ui.localSearching || ui.activePlaylist.isNotEmpty() || ui.tab != 0) {
+            BackHandler(enabled = ui.settingsOpen || ui.selectMode || ui.localView != app.splayer.mobile.ui.LocalView.Songs || ui.expanded || ui.localSearching || ui.activePlaylist.isNotEmpty() || ui.tab != 0) {
                 when {
+                    ui.settingsOpen && ui.sheet != ActiveSheet.None -> vm.closeSheet()
+                    ui.settingsOpen -> vm.closeSettings()
                     ui.expanded -> vm.setExpanded(false)
                     ui.selectMode -> vm.clearSelection()
                     ui.tab == 4 && (ui.onlineResults.isNotEmpty() || ui.submittedQuery.isNotEmpty()) ->
@@ -208,7 +233,7 @@ class MainActivity : ComponentActivity() {
                             CircularProgressIndicator()
                         }
                     } else {
-                        val libraryModifier = if (ui.expanded && playback.current != null) {
+                        val libraryModifier = if (ui.settingsOpen || (ui.expanded && playback.current != null)) {
                             Modifier.fillMaxSize().clearAndSetSemantics { }
                         } else Modifier.fillMaxSize()
                         BoxWithConstraints(modifier = libraryModifier) {
@@ -217,7 +242,7 @@ class MainActivity : ComponentActivity() {
                             Scaffold(
                                 modifier = Modifier.imePadding(),
                                 containerColor = MaterialTheme.colorScheme.background,
-                                snackbarHost = { if (!ui.expanded) SnackbarHost(snackbarHost) },
+                                snackbarHost = { if (!ui.expanded && !ui.settingsOpen) SnackbarHost(snackbarHost) },
                                 bottomBar = {
                                     if (!useRail && !keyboard) {
                                         Column(
@@ -234,21 +259,8 @@ class MainActivity : ComponentActivity() {
                                                     onRequestNotify = requestNotifyIfNeeded,
                                                 )
                                             }
-                                            NavigationBar(
-                                                containerColor = MaterialTheme.colorScheme.surface,
-                                                modifier = Modifier.navigationBarsPadding(),
-                                            ) {
-                                                NAV_TABS.forEach { t ->
-                                                    NavigationBarItem(
-                                                        selected = ui.tab == t.index || (t.index == 0 && ui.tab == 3),
-                                                        onClick = { vm.goTab(t.index) },
-                                                        icon = {
-                                                            TabIcon(t, ui.tab)
-                                                        },
-                                                        label = { Text(t.label) },
-                                                    )
-                                                }
-                                            }
+                                            MusicNavigation(NAV_TABS, ui.tab, vm::goTab)
+
                                         }
                                     }
                                 },
@@ -318,6 +330,14 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
+                        AnimatedVisibility(
+                            visible = ui.settingsOpen, modifier = Modifier.fillMaxSize(),
+                            enter = slideInHorizontally(tween(270)) { it / 3 } + fadeIn(tween(190)),
+                            exit = slideOutHorizontally(tween(220)) { it / 3 } + fadeOut(tween(180)),
+                        ) {
+                            SettingsScreen(vm.lib, ui, playback, vm)
+                        }
+
                         FullPlayerOverlay(
                             visible = ui.expanded,
                             lib = vm.lib,
@@ -362,6 +382,9 @@ class MainActivity : ComponentActivity() {
                             onRequestNotify = requestNotifyIfNeeded,
                         )
 
+                        if (ui.settingsOpen) {
+                            SnackbarHost(snackbarHost, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+                        }
                         DialogHost(vm.lib, ui, vm)
                     }
                 }

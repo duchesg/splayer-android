@@ -173,7 +173,7 @@ fun SongRow(
 ) {
     val containerColor by animateColorAsState(when {
         selectable && selected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-        isCurrent -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.52f)
+        isCurrent -> MaterialTheme.colorScheme.primary.copy(alpha = 0.075f)
         else -> Color.Transparent
     }, tween(200), label = "songSelection")
     val subtitle = buildString {
@@ -191,14 +191,14 @@ fun SongRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 2.dp)
+            .padding(horizontal = 8.dp, vertical = 1.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(containerColor)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,
             )
-            .heightIn(min = 68.dp)
+            .heightIn(min = 65.dp)
             .padding(start = 10.dp, end = if (showMore && !selectable) 2.dp else 14.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -209,14 +209,18 @@ fun SongRow(
                 modifier = Modifier.padding(end = 8.dp),
             )
         }
-        SongArtwork(
-            lib = lib,
-            song = song,
-            modifier = Modifier.size(50.dp),
-            cornerRadius = 12.dp,
-            large = false,
-            fetchOnline = song.isOnline,
-        )
+        Box(contentAlignment = Alignment.Center) {
+            SongArtwork(
+                lib = lib, song = song, modifier = Modifier.size(48.dp), cornerRadius = 11.dp,
+                fetchOnline = song.isOnline,
+            )
+            if (isCurrent && !selectable) {
+                Box(Modifier.size(48.dp).background(Color.Black.copy(alpha = .37f), RoundedCornerShape(11.dp)),
+                    contentAlignment = Alignment.Center) {
+                    Icon(painterResource(R.drawable.ic_audio_lines), "当前曲目", Modifier.size(22.dp), tint = Color.White)
+                }
+            }
+        }
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -472,6 +476,10 @@ fun SheetHeader(
     title: String,
     onClose: () -> Unit,
 ) {
+    if (LocalSettingsPage.current) {
+        SettingsTitle(title, onClose)
+        return
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()

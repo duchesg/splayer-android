@@ -156,6 +156,7 @@ data class AppUiState(
     val marketItems: List<MarketItem> = emptyList(),
     val marketLoading: Boolean = false,
     val marketError: String = "",
+    val settingsOpen: Boolean = false,
     val sheet: ActiveSheet = ActiveSheet.None,
     val dialog: ActiveDialog = ActiveDialog.None,
     val busyMessage: String? = null,
@@ -261,14 +262,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun browseLocal(view: LocalView, group: LocalGroup? = null) {
-        _ui.update { it.copy(tab = 0, activePlaylist = "", localView = view, localGroup = group,
+        _ui.update { it.copy(settingsOpen = false, tab = 0, activePlaylist = "", localView = view, localGroup = group,
             localSearching = false, localQuery = "", selectMode = false, selectedIds = emptySet()) }
     }
 
     fun goTab(tab: Int) {
         _ui.update {
             it.copy(
-                tab = tab,
+                tab = tab, settingsOpen = false,
                 activePlaylist = "", localView = LocalView.Songs, localGroup = null,
                 expanded = false,
                 localSearching = false,
@@ -283,7 +284,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (!CoreBridge.hasPlaylist(lib, name)) return
         _ui.update {
             it.copy(
-                tab = 0,
+                tab = 0, settingsOpen = false,
                 activePlaylist = name, localView = LocalView.Songs, localGroup = null,
                 expanded = false,
                 localSearching = false,
@@ -331,7 +332,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setExpanded(expanded: Boolean) {
-        _ui.update { it.copy(expanded = expanded, showLyrics = if (!expanded) false else it.showLyrics) }
+        _ui.update { it.copy(expanded = expanded, showLyrics = if (!expanded) false else it.showLyrics,
+            settingsOpen = !expanded && it.settingsOpen,
+            sheet = if (expanded && it.settingsOpen) ActiveSheet.None else it.sheet) }
     }
 
     fun setShowLyrics(show: Boolean) {
@@ -339,7 +342,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openSheet(sheet: ActiveSheet) {
-        _ui.update { it.copy(sheet = sheet) }
+        _ui.update {
+            if (sheet == ActiveSheet.Settings) it.copy(settingsOpen = true, sheet = ActiveSheet.None, expanded = false)
+            else it.copy(sheet = sheet)
+        }
+    }
+
+    fun closeSettings() {
+        _ui.update { it.copy(settingsOpen = false, sheet = ActiveSheet.None) }
     }
 
     fun closeSheet() {
@@ -432,7 +442,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _ui.update {
             it.copy(
                 channelId = choice.key,
-                tab = 4,
+                tab = 4, settingsOpen = false,
                 expanded = false,
                 activePlaylist = "", localView = LocalView.Songs, localGroup = null,
                 onlineResults = emptyList(),
@@ -550,7 +560,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (switchChoice != null) CoreBridge.setString(lib, "channel", switchChoice.key)
         _ui.update {
             it.copy(
-                tab = 4,
+                tab = 4, settingsOpen = false,
                 expanded = false,
                 activePlaylist = "", localView = LocalView.Songs, localGroup = null,
                 channelId = switchChoice?.key ?: it.channelId,

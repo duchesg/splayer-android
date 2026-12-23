@@ -1,7 +1,11 @@
 package app.splayer.mobile.ui
 
-import androidx.compose.animation.core.FastOutSlowInEasing
+import android.animation.ValueAnimator
+import android.os.Build
+import android.view.accessibility.AccessibilityManager
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -18,23 +22,31 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -45,9 +57,13 @@ import app.splayer.mobile.*
 import app.splayer.mobile.player.PlaybackHub
 import app.splayer.mobile.player.PlaybackSnapshot
 import kotlinx.coroutines.delay
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private data class Run(val bounds: Rect, val rtl: Boolean)
 private data class Sweep(val word: Lrc.Word, val runs: List<Run>, val width: Float)
+private val Unlit = Color(0xA8FFFFFF)
+private val FollowEasing = CubicBezierEasing(0.23f, 0.76f, 0.26f, 1f)
 
 /** Measure the fully shaped line once. Splitting Text at each timestamp changes kerning and wrapping. */
 private fun measure(layout: TextLayoutResult, words: List<Lrc.Word>): List<Sweep> {
@@ -73,12 +89,12 @@ private fun measure(layout: TextLayoutResult, words: List<Lrc.Word>): List<Sweep
 }
 
 @Composable
-private fun MainLyric(text: String, size: Int, words: List<Lrc.Word>, clock: IntState) {
+private fun MainLyric(text: String, size: Int, words: List<Lrc.Word>, clock: IntState, motion: Boolean) {
     // The line is already laid out when it becomes current. Never reflow it on that transition.
     val layout = remember(text, size) { mutableStateOf<TextLayoutResult?>(null) }
     val sweep = words.isNotEmpty()
-    val paint = if (!sweep) Modifier else remember(layout, words, clock) {
-        sweepModifier(layout, words, clock)
+    val paint = if (!sweep) Modifier else remember(layout, words, clock, motion) {
+        sweepModifier(layout, words, clock, motion)
     }
     Text(
         text = text,
@@ -87,49 +103,78 @@ private fun MainLyric(text: String, size: Int, words: List<Lrc.Word>, clock: Int
         fontSize = size.sp,
         lineHeight = (size * 1.32f).sp,
         fontWeight = FontWeight.Bold,
-        color = if (sweep) Color(0x96FFFFFF) else Color.White,
+        color = if (sweep) Unlit else Color.White,
         onTextLayout = { layout.value = it },
     )
 }
 
-private fun sweepModifier(layout: State<TextLayoutResult?>, words: List<Lrc.Word>, clock: IntState) =
+// Motion and fill read the same playback position. Pausing, seeking or changing speed
+// therefore never leaves a spring or a coroutine animating an already finished word.
+private fun DrawScope.singingWord(
+    layout: TextLayoutResult, sweep: Sweep, progress: Float, motion: Boolean,
+    mask: Path, feather: Float, maxLift: Float, colors: List<Color>,
+) {
+    val duration = sweep.word.end - sweep.word.start
+    // Brief syllables should not vibrate. Reserve the slight expansion for sustained notes.
+    val pulse = if (motion) 4f * progress * (1f - progress) else 0f
+    val accent = pulse * ((duration - 620) / 680f).coerceIn(0f, 1f)
+    val lift = maxLift * (pulse * ((duration - 90) / 220f).coerceIn(0f, 1f) + accent * 0.65f)
+    var left = progress * sweep.width
+    for ((bounds, rtl) in sweep.runs) {
+        val width = left.coerceIn(0f, bounds.width)
+        left -= bounds.width
+        mask.addRect(bounds)
+        // Limit expansion for wide words so neighbouring glyphs never drift apart.
+        val zoom = 1f + accent * minOf(0.042f, maxLift / bounds.width)
+        withTransform({
+            translate(0f, -lift)
+            scale(zoom, zoom, bounds.center)
+        }) {
+            clipRect(bounds.left, bounds.top, bounds.right, bounds.bottom) {
+                if (width <= 0f || width >= bounds.width) {
+                    drawText(layout, color = if (width <= 0f) Unlit else Color.White)
+                } else {
+                    val x = if (rtl) bounds.right - width else bounds.left + width
+                    val edge = if (rtl) x + feather else x - feather
+                    drawText(layout, brush = Brush.linearGradient(colors,
+                        start = Offset(edge, 0f), end = Offset(x, 0f)), alpha = 1f)
+                }
+            }
+        }
+    }
+}
+
+private fun sweepModifier(layout: State<TextLayoutResult?>, words: List<Lrc.Word>, clock: IntState, motion: Boolean) =
     Modifier.drawWithCache {
         val result = layout.value
         val measured = if (result != null) measure(result,words) else emptyList()
         val fill = Path()
-        val feather = 5.dp.toPx()
+        val mask = Path()
+        val feather = 4.dp.toPx()
+        val maxLift = minOf(1.6.dp.toPx(), (result?.getLineBottom(0) ?: 0f) * 0.045f)
+        val colors = listOf(Color.White, Unlit)
         onDrawWithContent {
-            drawContent()
+            if (result == null || measured.isEmpty()) {
+                drawContent()
+                return@onDrawWithContent
+            }
             val now = clock.intValue
-            if (result == null || measured.isEmpty()) return@onDrawWithContent
             fill.reset()
-            var any = false
+            mask.reset()
             for (item in measured) {
+                if (item.word.start > now) continue
                 val progress = item.word.progress(now)
-                if (progress <= 0f) continue
-                var left = progress * item.width
-                for ((bounds,rtl) in item.runs) {
-                    if (left <= 0f) break
-                    val width = minOf(left,bounds.width)
-                    val x = if (rtl) bounds.right - width else bounds.left + width
-                    val soft = if (progress < 1f && left < bounds.width) minOf(width,feather) else 0f
-                    val edge = if (rtl) x + soft else x - soft
-                    val l = if (rtl) edge else bounds.left
-                    val r = if (rtl) bounds.right else edge
-                    if (r > l) {
-                        fill.addRect(Rect(l,bounds.top,r,bounds.bottom))
-                        any = true
-                    }
-                    if (soft > 0.1f) {
-                        clipRect(minOf(edge,x),bounds.top,maxOf(edge,x),bounds.bottom) {
-                            drawText(result, brush = Brush.linearGradient(listOf(Color.White, Color.Transparent),
-                                start=Offset(edge,0f),end=Offset(x,0f)))
-                        }
-                    }
-                    left -= bounds.width
+                if (progress >= 1f) {
+                    for (run in item.runs) fill.addRect(run.bounds)
+                } else if (progress > 0f) {
+                    singingWord(result, item, progress, motion, mask, feather, maxLift, colors)
                 }
             }
-            if (any) clipPath(fill) { drawText(result, color=Color.White) }
+            // Exclude the original glyphs under the moving word so it has no doubled baseline.
+            if (mask.isEmpty) drawContent() else clipPath(mask, ClipOp.Difference) {
+                this@onDrawWithContent.drawContent()
+            }
+            if (!fill.isEmpty) clipPath(fill) { drawText(result, color = Color.White) }
         }
     }
 
@@ -139,7 +184,27 @@ internal fun TimedLyrics(lib: Library, song: SongItem, playback: PlaybackSnapsho
     val offset = remember(song.id,revision) { CoreBridge.lyricOffset(lib,song.id) }
     val view = androidx.compose.ui.platform.LocalView.current
     val highlight = remember(revision) { CoreBridge.getBool(lib,"lyrics.sweep",true) }
-    val estimate = remember(revision) { CoreBridge.getBool(lib,"lyrics.estimate",false) }
+    val estimate = remember(revision) { CoreBridge.getBool(lib,"lyrics.estimate",true) }
+    val animate = remember(revision) { CoreBridge.getBool(lib, "lyrics.motion", true) }
+    val blur = remember(revision) { CoreBridge.getBool(lib, "lyrics.blur", true) }
+    val accessibility = remember(view) { view.context.getSystemService(AccessibilityManager::class.java) }
+    var exploring by remember(accessibility) { mutableStateOf(accessibility?.isTouchExplorationEnabled == true) }
+    DisposableEffect(accessibility) {
+        val listener = AccessibilityManager.TouchExplorationStateChangeListener { exploring = it }
+        accessibility?.addTouchExplorationStateChangeListener(listener)
+        onDispose { accessibility?.removeTouchExplorationStateChangeListener(listener) }
+    }
+    val systemScale = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+    val motion = animate && !exploring && systemScale > 0f && ValueAnimator.areAnimatorsEnabled()
+    val density = LocalDensity.current
+    val canBlur = blur && !exploring && Build.VERSION.SDK_INT >= 31 && view.isHardwareAccelerated
+    // Quantize the radius so each animation frame can reuse a small set of hardware effects.
+    val blurLevels = remember(canBlur, density, size) {
+        if (!canBlur) emptyList() else List(8) { level ->
+            val radius = with(density) { ((level + 1) * 0.13f).dp.toPx().coerceAtMost(size.sp.toPx() * .045f) }
+            BlurEffect(radius, radius, TileMode.Decal)
+        }
+    }
     val translation = remember(revision) { CoreBridge.getBool(lib,"translate",true) }
     val romanization = remember(revision) { CoreBridge.getBool(lib,"romanize",false) }
     val excludeMeta = remember(revision) { CoreBridge.getBool(lib,"lyrics.excludeMeta",false) }
@@ -177,6 +242,7 @@ internal fun TimedLyrics(lib: Library, song: SongItem, playback: PlaybackSnapsho
     val list = rememberLazyListState(initialFirstVisibleItemIndex = index.coerceAtLeast(0))
     val dragging by list.interactionSource.collectIsDraggedAsState()
     var held by remember(data) { mutableStateOf(false) }
+    val browsing = held || dragging || exploring || preview != null
     var first by remember(displayRows) { mutableStateOf(true) }
     LaunchedEffect(dragging,data) {
         if (dragging) held = true
@@ -193,7 +259,7 @@ internal fun TimedLyrics(lib: Library, song: SongItem, playback: PlaybackSnapsho
             onDragEnd={ if(kotlin.math.abs(dx)>70.dp.toPx()) latestCover() })
     }) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val textHeight = with(LocalDensity.current) { size.sp.toDp() }
+            val textHeight = with(density) { size.sp.toDp() }
             val compact = maxHeight < 280.dp || maxHeight < textHeight * 10f
             val stacked = romanization && translation
             // Reserve room below the active line for wrapping and secondary scripts.
@@ -204,23 +270,28 @@ internal fun TimedLyrics(lib: Library, song: SongItem, playback: PlaybackSnapsho
                 else -> 0.33f
             }
             val before = maxHeight * anchor
-            val fade = minOf(0.15f, anchor * 0.72f)
-            val rowPad = if (compact) 7.dp else 12.dp
+            val fade = minOf(if (browsing) 0.05f else 0.15f, anchor * 0.72f)
+            val rowPad = when {
+                compact -> 7.dp
+                maxHeight > 540.dp && !stacked -> 14.dp
+                else -> 11.dp
+            }
             LaunchedEffect(index, held, dragging, preview != null, displayRows, size,
-                translation, romanization, maxWidth, maxHeight, textHeight) {
+                translation, romanization, maxWidth, maxHeight, textHeight, motion) {
                 if (dragging || (held && preview == null) || displayRows.isEmpty()) return@LaunchedEffect
                 val target = index.coerceAtLeast(0)
                 val item = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == target }
                 when {
-                    first || preview != null || kotlin.math.abs(list.firstVisibleItemIndex - target) > 5 ->
+                    first || !motion || preview != null || abs(list.firstVisibleItemIndex - target) > 5 ->
                         list.scrollToItem(target)
                     item == null -> list.animateScrollToItem(target)
                     item.offset != 0 -> {
                         // Item offsets are relative to content padding. Animate to that same anchor
                         // at a bounded pace, even when quick lines interrupt a previous scroll.
-                        val duration = ((displayRows[target].end - displayRows[target].start) / 2)
-                            .coerceIn(180, 390)
-                        list.animateScrollBy(item.offset.toFloat(), tween(duration, easing = FastOutSlowInEasing))
+                        val cue = displayRows[target]
+                        val duration = if (cue.end <= cue.start) 460
+                            else ((cue.end - cue.start) / 2).coerceIn(165, 460)
+                        list.animateScrollBy(item.offset.toFloat(), tween(duration, easing = FollowEasing))
                     }
                 }
                 first = false
@@ -238,21 +309,28 @@ internal fun TimedLyrics(lib: Library, song: SongItem, playback: PlaybackSnapsho
                 contentPadding=PaddingValues(top=before,bottom=maxHeight-before)) {
                 itemsIndexed(displayRows) { i, row ->
                     val active = index == i
-                    val words = remember(row,active,estimate,highlight,playback.durationMs) {
-                        when {
-                            !active || !highlight -> emptyList()
-                            estimate && row.words.isEmpty() -> row.estimated(playback.durationMs)
-                            else -> row.words
+                    val words = remember(row,active,estimate,highlight,playback.durationMs,offset) {
+                        if (!active || !highlight) emptyList() else {
+                            // Match the lyric clock's offset when estimating the last cue.
+                            val end = if (playback.durationMs > 0) playback.durationMs - offset else 0
+                            row.highlightWords(end, estimate)
                         }
                     }
-                    val focus = animateFloatAsState(
-                        targetValue = if (active) 1f else 0f,
-                        animationSpec = tween(if (active) 250 else 330),
-                        label = "lyricFocus",
+                    val distance = animateFloatAsState(
+                        targetValue = when {
+                            active -> 0f
+                            index < 0 || browsing -> 1f
+                            else -> abs(index - i).coerceAtMost(4).toFloat()
+                        },
+                        animationSpec = if (motion && !browsing)
+                            tween(if (active) 270 else 380, easing = FollowEasing) else snap(),
+                        label = "lyricDistance",
                     )
-                    val dim = if (held) 0.74f else 0.53f
                     Column(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .semantics { selected = active }
+                        .semantics(mergeDescendants = true) {
+                            selected = active
+                            customActions = listOf(CustomAccessibilityAction("歌词设置") { onSettings(); true })
+                        }
                         .clip(RoundedCornerShape(14.dp))
                         .clickable(onClickLabel = "跳到这一句") {
                             Haptics.tick(view)
@@ -263,17 +341,21 @@ internal fun TimedLyrics(lib: Library, song: SongItem, playback: PlaybackSnapsho
                         .graphicsLayer {
                             // Read the animation only on the render layer. The hitbox, wrapping,
                             // word geometry and list offsets all stay fixed during emphasis.
-                            val strength = focus.value
+                            val depth = distance.value
+                            val strength = (1f - depth).coerceIn(0f, 1f)
+                            val dim = if (browsing) 0.86f else 0.64f - 0.065f * depth
                             transformOrigin = TransformOrigin(0f, 0.5f)
-                            scaleX = 0.955f + strength * 0.045f
+                            scaleX = if (motion && !browsing) 0.944f + strength * 0.056f else 1f
                             scaleY = scaleX
                             compositingStrategy = CompositingStrategy.ModulateAlpha
                             alpha = if (words.isNotEmpty()) 1f else dim + (1f - dim) * strength
+                            renderEffect = if (browsing || active || index < 0) null
+                                else blurLevels.getOrNull((depth * 2).roundToInt() - 1)
                         },
                         verticalArrangement = Arrangement.Center,
                     ) {
                         val text = remember(row, cjkMode) { CjkConvert.convert(row.text, cjkMode) }
-                        MainLyric(text, size, words, clock)
+                        MainLyric(text, size, words, clock, motion && !browsing)
                         if (translation && row.translation.isNotBlank())
                             SubLyric(remember(row, cjkMode) { CjkConvert.convert(row.translation, cjkMode) },
                                 (size - 5).coerceAtLeast(13), false)
